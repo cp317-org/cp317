@@ -71,6 +71,8 @@ Start a short feature branch from an up-to-date `develop`, for example `feature/
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) for the Scrum workflow and Definition of Done, and [docs/sprint-1.md](docs/sprint-1.md) for the current backlog and missing infrastructure work.
 
+When using a coding assistant, start with [AGENTS.md](AGENTS.md) for repository instructions, test locations, and an example Sprint 1 task prompt.
+
 ## Deployment boundary
 
 This setup is for local development. A staging environment, production VPS, domain, HTTPS configuration, deployment credentials, backups, and production release automation have not been provisioned. `npm run dev` is not the production serving command. Deployment work must be planned and verified before exposing the application publicly.
