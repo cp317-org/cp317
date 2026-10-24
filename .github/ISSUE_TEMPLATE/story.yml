@@ -1,0 +1,50 @@
+name: Story implementation
+description: Implement a story or task from the course backlog.
+title: "[Story ID] "
+body:
+  - type: input
+    id: backlog-id
+    attributes:
+      label: Workbook story and task IDs
+      description: Use the existing IDs from the product backlog and sprint worksheet.
+      placeholder: UI-1 / UI-1.1
+    validations:
+      required: true
+  - type: dropdown
+    id: sprint
+    attributes:
+      label: Planned sprint
+      options:
+        - Sprint 1
+        - Sprint 2
+        - Sprint 3
+        - Not yet selected
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: User need and scope
+      description: Describe the expected outcome and boundaries. Link the relevant workbook entry.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Give observable success and failure cases, including persistence and access rules where relevant.
+      placeholder: "- [ ] A student can save a note and retrieve it after reloading."
+    validations:
+      required: true
+  - type: textarea
+    id: plan
+    attributes:
+      label: Tasks, dependencies, and ownership
+      description: Link existing tasks, identify blockers, and assign the GitHub issue. Keep story points and ideal hours separate; estimates must be agreed by the team.
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Test plan and completion evidence
+      description: Explain how the criteria will be checked. Add PR, CI, and manual-check links as work progresses.
+    validations:
+      required: true

@@ -1,0 +1,30 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+
+# Dependencies, generated files, and editor state
+node_modules/
+dist/
+coverage/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.sqlite3
+.DS_Store
+.idea/
+.vscode/
+
+# Existing course artifacts remain local; add approved submissions deliberately.
+/output/
+/outputs/
+/tmp/
+/*.pdf
+/*.docx
+/*.xlsx
+
+# Runtime uploads and collected assets
+/backend/media/
+/backend/staticfiles/

@@ -1,0 +1,48 @@
+name: DevOps or infrastructure work
+description: Plan local setup, CI, hosting, deployment, or operational work explicitly.
+title: "[DevOps] "
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: Need and outcome
+      description: Explain which product work this enables and what must work when this is complete.
+    validations:
+      required: true
+  - type: input
+    id: traceability
+    attributes:
+      label: Backlog link or proposed addition
+      description: Link the agreed story/task, or identify this as additional work awaiting planning. Do not count it inside an existing estimate without agreement.
+    validations:
+      required: true
+  - type: dropdown
+    id: sprint
+    attributes:
+      label: Planned sprint
+      options:
+        - Not yet selected
+        - Sprint 1
+        - Sprint 2
+        - Sprint 3
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope, owner, and dependencies
+      description: Identify the proposed owner, affected environments, dependencies, and team-agreed estimate. Separate one-time work from ongoing costs.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance and validation
+      description: Define observable checks. For deployment/data work, include persistence, failure recovery, and restore or rollback checks where relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Completion evidence
+      description: Add PR, workflow, runbook, and test-result links as work progresses. Never paste secrets or deployment credentials.
