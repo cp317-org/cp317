@@ -65,6 +65,15 @@ The backend tests use Docker. Include relevant manual acceptance checks in the p
 
 CI reports three checks: `frontend`, `backend`, and `compose`. Frontend validation includes strict TypeScript checking, tests, and a production build. There is no separate lint command in this starter.
 
+Pushes to `main`/`develop` and pull requests targeting either branch trigger CI automatically. Maintainers can also run the same checks through the local GitHub CLI:
+
+```sh
+gh workflow run ci.yml --repo gurshan005/cp317 --ref develop
+gh run list --repo gurshan005/cp317 --workflow ci.yml --limit 5
+```
+
+Use a branch containing the manual trigger when choosing `--ref`. Check the reported run's result; an accepted dispatch alone does not mean validation passed.
+
 ## Working together
 
 Start a short feature branch from an up-to-date `develop`, for example `feature/UI-1-notetaking`. Open its pull request against `develop`. Promote reviewed, tested changes from `develop` to `main` through a separate pull request.
