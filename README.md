@@ -13,7 +13,7 @@ npm run dev:frontend
 
 Open http://localhost:5173. **Browser demo** works without Docker: create/edit/save notes, preview Markdown, ask sample AI questions, and generate/save/reopen sample quizzes. Saved demo data stays in this browser; it is not cloud storage. **Backend API** mode sends real requests and shows failures while endpoints are missing. It never uploads the demo data automatically.
 
-Backend developers: start with [the frontend API contract](docs/frontend-api.md) for endpoint shapes, session/CSRF integration, error behavior, and acceptance checks. Run the full stack below when testing Django integration. Authentication, cloud persistence, and real AI generation remain backend work.
+Backend developers: start with [the backend implementation plan](docs/backend-plan.md) for database tables, endpoints, build order, and completion gates. Use [the frontend API contract](docs/frontend-api.md) for exact integration shapes and behavior. Run the full stack below when testing Django integration. Authentication, cloud persistence, and real AI generation remain backend work.
 
 The frontend adds `react-markdown` to render Markdown safely without injecting HTML. It installs through the existing npm workspace, requires no extra service or provider key, and is bundled into the static build. Raw HTML and remote images are disabled.
 
