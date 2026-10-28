@@ -2,7 +2,20 @@
 
 CP317 web application for Markdown notes, AI note enhancement, quizzes, and later community and video features.
 
-This starter uses React, Vite, and TypeScript for the frontend; Django 5.2 and Django REST Framework for the backend; and PostgreSQL for data. It currently provides a development environment and an API health endpoint. Notes, authentication, AI, and quizzes still need implementation.
+This project uses React, Vite, and TypeScript for the frontend; Django 5.2 and Django REST Framework for the backend; and PostgreSQL for data. The Sprint 1 frontend supports Markdown notes, a searchable library, AI conversation, and saved practice quizzes. The backend currently provides only an API health endpoint; notes, authentication, AI, and quiz endpoints still need implementation.
+
+## Try the frontend MVP
+
+```sh
+npm ci
+npm run dev:frontend
+```
+
+Open http://localhost:5173. **Browser demo** works without Docker: create/edit/save notes, preview Markdown, ask sample AI questions, and generate/save/reopen sample quizzes. Saved demo data stays in this browser; it is not cloud storage. **Backend API** mode sends real requests and shows failures while endpoints are missing. It never uploads the demo data automatically.
+
+Backend developers: start with [the frontend API contract](docs/frontend-api.md) for endpoint shapes, session/CSRF integration, error behavior, and acceptance checks. Run the full stack below when testing Django integration. Authentication, cloud persistence, and real AI generation remain backend work.
+
+The frontend adds `react-markdown` to render Markdown safely without injecting HTML. It installs through the existing npm workspace, requires no extra service or provider key, and is bundled into the static build. Raw HTML and remote images are disabled.
 
 ## Start locally
 
@@ -11,7 +24,7 @@ Install **Node.js 24** and **Docker with Compose v2**. Keep Docker running. Node
 Clone the repository and start the development branch:
 
 ```sh
-git clone https://github.com/gurshan005/cp317.git
+git clone https://github.com/cp317-org/cp317.git
 cd cp317
 git switch develop
 npm ci

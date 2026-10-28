@@ -1,0 +1,91 @@
+import { useEffect, useRef, useState } from 'react'
+import type { ChatMessage, Mode, Note, Quiz, QuizDraft, StudyClient } from './study-client'
+import { Markdown } from './Markdown'
+import { QuizView } from './QuizView'
+
+type Props = { client: StudyClient; note: Note | undefined; ready: boolean; mode: Mode; hidden: boolean; onSaveQuiz: (draft: QuizDraft) => Promise<Quiz> }
+const messageOf = (error: unknown) => error instanceof Error ? error.message : 'Please try again.'
+
+export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz }: Props) {
+  const [tab, setTab] = useState<'chat' | 'quiz'>('chat')
+  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [prompt, setPrompt] = useState('')
+  const [pendingPrompt, setPendingPrompt] = useState('')
+  const [chatError, setChatError] = useState('')
+  const [quiz, setQuiz] = useState<QuizDraft | null>(null)
+  const [quizVersion, setQuizVersion] = useState(0)
+  const [quizBusy, setQuizBusy] = useState(false)
+  const [quizSaving, setQuizSaving] = useState(false)
+  const [quizSaved, setQuizSaved] = useState(false)
+  const [quizError, setQuizError] = useState('')
+  const active = useRef(true)
+  useEffect(() => { active.current = true; return () => { active.current = false } }, [])
+
+  async function send(text = prompt) {
+    if (!note || !ready || pendingPrompt || !text.trim()) return
+    const next: ChatMessage[] = [...messages, { role: 'user', content: text.trim() }]
+    setPrompt(text)
+    setPendingPrompt(text.trim())
+    setChatError('')
+    try {
+      const reply = await client.chat(note, next)
+      if (active.current) { setMessages([...next, reply]); setPrompt('') }
+    } catch (error) { if (active.current) setChatError(messageOf(error)) }
+    finally { if (active.current) setPendingPrompt('') }
+  }
+
+  async function generate() {
+    if (!note || !ready || quizBusy || quizSaving) return
+    setQuizBusy(true)
+    setQuizError('')
+    try {
+      const result = await client.generateQuiz(note)
+      if (active.current) { setQuiz(result); setQuizVersion(version => version + 1); setQuizSaved(false) }
+    } catch (error) { if (active.current) setQuizError(messageOf(error)) }
+    finally { if (active.current) setQuizBusy(false) }
+  }
+
+  async function save() {
+    if (!quiz || quizSaving || quizSaved) return
+    setQuizSaving(true)
+    setQuizError('')
+    try { await onSaveQuiz(quiz); if (active.current) setQuizSaved(true) }
+    catch (error) { if (active.current) setQuizError(messageOf(error)) }
+    finally { if (active.current) setQuizSaving(false) }
+  }
+
+  return <aside className="study-panel" aria-label="Study tools" hidden={hidden}>
+    <header className="study-heading"><p className="eyebrow">STUDY TOOLS</p><h2>Study companion</h2><p>Explore and practice your saved notes.</p></header>
+    <div className="study-tabs" aria-label="Study tool">
+      <button aria-pressed={tab === 'chat'} onClick={() => setTab('chat')}>Ask AI</button>
+      <button aria-pressed={tab === 'quiz'} onClick={() => setTab('quiz')}>Practice quiz</button>
+    </div>
+    <div className="study-content">
+      <p className="context-note">{note ? <>Using <strong>{note.title}</strong></> : 'Start with a note.'}</p>
+      {!ready && <p className="panel-hint">Save your note and any changes to use the study tools.</p>}
+      {mode === 'demo' && <p className="panel-hint demo-hint">Sample responses · No AI provider is connected.</p>}
+      {tab === 'chat' ? <>
+        <div className="chat-log" aria-live="polite" aria-busy={Boolean(pendingPrompt)}>
+          {messages.length === 0 && !pendingPrompt && <div className="empty-state chat-empty"><span className="empty-icon" aria-hidden="true">✧</span><h3>Understand your notes.</h3><p>Explore an idea, fill a knowledge gap, or ask for an example.</p></div>}
+          {messages.map((message, index) => <div className={`chat-message ${message.role}`} key={index}><span className="message-label">{message.role === 'user' ? 'You' : mode === 'demo' ? 'Sample reply' : 'Study companion'}</span><div className="markdown-preview"><Markdown>{message.content}</Markdown></div></div>)}
+          {pendingPrompt && <><div className="chat-message user"><span className="message-label">You</span><p>{pendingPrompt}</p></div><p className="loading-state" role="status">Preparing a response…</p></>}
+        </div>
+        {messages.length === 0 && <div className="prompt-suggestions">{['Explain this note', 'Find knowledge gaps', 'Give me an example'].map(text => <button type="button" key={text} disabled={!ready || Boolean(pendingPrompt)} onClick={() => void send(text)}>{text}<span aria-hidden="true">↗</span></button>)}</div>}
+        {chatError && <div className="error" role="alert">{chatError} Your prompt is kept below; send it again to retry.</div>}
+        <form className="chat-form" onSubmit={event => { event.preventDefault(); void send() }}>
+          <label className="sr-only" htmlFor="chat-prompt">Ask about this note</label>
+          <textarea id="chat-prompt" rows={3} maxLength={4000} value={prompt} disabled={!ready || Boolean(pendingPrompt)} placeholder="Ask about this note…" onChange={event => setPrompt(event.target.value)} />
+          <button className="button primary" type="submit" disabled={!ready || !prompt.trim() || Boolean(pendingPrompt)}>{pendingPrompt ? 'Thinking…' : 'Send message'}<span aria-hidden="true">↑</span></button>
+        </form>
+      </> : <>
+        <div className="quiz-intro"><h3>Practice this note.</h3><p>Create a short multiple-choice quiz, then save it for another study session.</p></div>
+        <button className="button primary" disabled={!ready || quizBusy || quizSaving} onClick={() => void generate()}>{quizBusy ? 'Generating quiz…' : quiz ? 'Generate another quiz' : 'Generate quiz'}</button>
+        {quizError && <div className="error" role="alert">{quizError}</div>}
+        {quiz && <><div className="generated-quiz-heading"><h3>{quiz.title}</h3><button className="button secondary" disabled={quizBusy || quizSaving || quizSaved} onClick={() => void save()}>{quizSaving ? 'Saving…' : quizSaved ? 'Quiz saved' : 'Save quiz'}</button></div>
+          {quizSaved && <p className="notice" role="status">Saved. Find it under Saved quizzes in your library.</p>}
+          <QuizView key={quizVersion} quiz={quiz} />
+        </>}
+      </>}
+    </div>
+  </aside>
+}

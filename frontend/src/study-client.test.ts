@@ -1,0 +1,154 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createStudyClient, DEMO_STORAGE_KEY } from './study-client'
+import type { Note, QuizDraft } from './study-client'
+
+const note: Note = {
+  id: 'note-1', title: 'Scrum', content: '# Scrum\n\nA useful increment.', updated_at: '2026-10-28T12:00:00Z',
+}
+
+const quiz: QuizDraft = {
+  note_id: note.id, title: 'Scrum practice',
+  questions: [{ id: 'q1', prompt: 'What is delivered?', options: ['An increment', 'Nothing'], answer_index: 0, explanation: 'A useful increment.' }],
+}
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+beforeEach(() => {
+  window.localStorage.clear()
+  document.cookie = 'csrftoken=; Max-Age=0; path=/'
+})
+
+describe('demo storage', () => {
+  it('seeds once, then persists created and edited notes across client instances', async () => {
+    const client = createStudyClient('demo')
+    const initial = await client.listNotes()
+    expect(initial).toHaveLength(2)
+    const saved = await client.saveNote({ title: '  New note  ', content: 'Original body' })
+    await client.saveNote({ ...saved, content: 'Updated body' })
+    const reloaded = await createStudyClient('demo').listNotes()
+    expect(reloaded).toHaveLength(3)
+    expect(reloaded.find(item => item.id === saved.id)).toMatchObject({ title: 'New note', content: 'Updated body' })
+  })
+
+  it('does not reseed an intentionally empty library', async () => {
+    window.localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify({ notes: [], quizzes: [] }))
+    expect(await createStudyClient('demo').listNotes()).toEqual([])
+  })
+
+  it('generates a sample quiz without saving until requested, then reloads it', async () => {
+    const client = createStudyClient('demo')
+    const [source] = await client.listNotes()
+    const draft = await client.generateQuiz(source)
+    expect(await client.listQuizzes()).toEqual([])
+    expect(draft.note_id).toBe(source.id)
+    const saved = await client.saveQuiz(draft)
+    expect(await createStudyClient('demo').listQuizzes()).toEqual([saved])
+    expect(await client.chat(source, [{ role: 'user', content: 'Explain this' }])).toMatchObject({
+      role: 'assistant', content: expect.stringContaining('no AI provider connected'),
+    })
+  })
+
+  it.each(['not json', JSON.stringify({ notes: [{}], quizzes: [] })])('preserves invalid stored data instead of resetting it', async raw => {
+    window.localStorage.setItem(DEMO_STORAGE_KEY, raw)
+    await expect(createStudyClient('demo').listNotes()).rejects.toThrow('Saved demo data is invalid')
+    expect(window.localStorage.getItem(DEMO_STORAGE_KEY)).toBe(raw)
+  })
+
+  it('reports storage failures without claiming a successful save', async () => {
+    const client = createStudyClient('demo')
+    const [existing] = await client.listNotes()
+    const original = window.localStorage.getItem(DEMO_STORAGE_KEY)
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('Full', 'QuotaExceededError') })
+    await expect(client.saveNote({ ...existing, content: 'Not persisted' })).rejects.toThrow('could not be saved')
+    expect(window.localStorage.getItem(DEMO_STORAGE_KEY)).toBe(original)
+  })
+
+  it('rejects empty content and overlong titles before changing storage', async () => {
+    const client = createStudyClient('demo')
+    await expect(client.saveNote({ title: 'Title', content: '  ' })).rejects.toThrow('Add some content')
+    await expect(client.saveNote({ title: 'x'.repeat(201), content: 'Body' })).rejects.toThrow('200 characters')
+    expect(window.localStorage.length).toBe(0)
+  })
+})
+
+describe('API mode', () => {
+  it('sends create/update requests with session credentials and CSRF, encoding the note id', async () => {
+    document.cookie = 'csrftoken=csrf-value; path=/'
+    const fetch = vi.fn().mockResolvedValue(json(note))
+    vi.stubGlobal('fetch', fetch)
+    const client = createStudyClient('api')
+    await client.saveNote({ title: ' Scrum ', content: note.content })
+    expect(fetch).toHaveBeenLastCalledWith('/api/notes/', expect.objectContaining({
+      method: 'POST', credentials: 'include',
+      headers: expect.objectContaining({ 'X-CSRFToken': 'csrf-value', 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ title: 'Scrum', content: note.content }),
+    }))
+    fetch.mockResolvedValueOnce(json(note))
+    await client.saveNote({ ...note, id: 'notes/with spaces' })
+    expect(fetch).toHaveBeenLastCalledWith('/api/notes/notes%2Fwith%20spaces/', expect.objectContaining({ method: 'PATCH' }))
+  })
+
+  it('uses the proposed chat, quiz-generation and quiz-save payloads', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(json({ role: 'assistant', content: 'Explanation' }))
+      .mockResolvedValueOnce(json(quiz))
+      .mockResolvedValueOnce(json({ ...quiz, id: 'saved-quiz', created_at: note.updated_at }))
+    vi.stubGlobal('fetch', fetch)
+    const client = createStudyClient('api')
+    const messages = [{ role: 'user' as const, content: 'Explain the increment' }]
+    await client.chat(note, messages)
+    expect(fetch).toHaveBeenNthCalledWith(1, '/api/notes/note-1/chat/', expect.objectContaining({ body: JSON.stringify({ messages }) }))
+    const draft = await client.generateQuiz(note)
+    expect(fetch).toHaveBeenNthCalledWith(2, '/api/notes/note-1/quiz/', expect.objectContaining({ method: 'POST', body: '{}' }))
+    await client.saveQuiz(draft)
+    expect(fetch).toHaveBeenNthCalledWith(3, '/api/quizzes/', expect.objectContaining({ method: 'POST', body: JSON.stringify(quiz) }))
+  })
+
+  it.each([401, 403])('reports authentication/permission failures (%s)', async status => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({}, status)))
+    await expect(createStudyClient('api').listNotes()).rejects.toThrow('Access denied')
+  })
+
+  it('never substitutes demo notes when the backend route is missing', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({}, 404)))
+    await expect(createStudyClient('api').listNotes()).rejects.toThrow('404')
+    expect(window.localStorage.length).toBe(0)
+  })
+
+  it.each([
+    { results: [note] },
+    [{ ...note, updated_at: 'not a date' }],
+    [{ ...note, title: null }],
+  ])('rejects malformed note-list responses', async body => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(body)))
+    await expect(createStudyClient('api').listNotes()).rejects.toThrow('unexpected response')
+  })
+
+  it('rejects invalid quiz answers before they can be rendered or graded', async () => {
+    const invalid = { ...quiz, questions: [{ ...quiz.questions[0], answer_index: 5 }] }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(invalid)))
+    await expect(createStudyClient('api').generateQuiz(note)).rejects.toThrow('unexpected response')
+  })
+
+  it('rejects a quiz generated for a different source note', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ ...quiz, note_id: 'another-note' })))
+    await expect(createStudyClient('api').generateQuiz(note)).rejects.toThrow('different note')
+  })
+
+  it('explains an HTML fallback response instead of treating it as a note library', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>Frontend fallback</html>')))
+    await expect(createStudyClient('api').listNotes()).rejects.toThrow('did not return JSON')
+  })
+
+  it('aborts stalled API requests with a retryable timeout', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+    })))
+    const pending = expect(createStudyClient('api').listNotes()).rejects.toThrow('timed out')
+    await vi.advanceTimersByTimeAsync(15_000)
+    await pending
+  })
+})
