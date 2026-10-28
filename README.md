@@ -1,12 +1,11 @@
 # Group 12 Education Platform
 
-CP317 web application for Markdown notes, AI note enhancement, quizzes, and later community and video features.
-
+CP317 web application
 This starter uses React, Vite, and TypeScript for the frontend; Django 5.2 and Django REST Framework for the backend; and PostgreSQL for data. It currently provides a development environment and an API health endpoint. Notes, authentication, AI, and quizzes still need implementation.
 
 ## Start locally
 
-Install **Node.js 24** and **Docker with Compose v2**. Keep Docker running. Node packages and containers are installed locally; no VPS is needed to develop.
+Install **Node.js 24** and **Docker with Compose v2**. Keep Docker running. Node packages and containers are installed locally
 
 Clone the repository and start the development branch:
 
