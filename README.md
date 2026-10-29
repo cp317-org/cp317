@@ -13,7 +13,9 @@ npm run dev:frontend
 
 Open http://localhost:5173. **Browser demo** works without Docker: create/edit/save notes, preview Markdown, ask sample AI questions, and generate/save/reopen sample quizzes. Saved demo data stays in this browser; it is not cloud storage. **Backend API** mode sends real requests and shows failures while endpoints are missing. It never uploads the demo data automatically.
 
-Backend developers: start with [the backend structure and request trees](docs/backend-plan.md#file-tree-and-responsibility-boundaries) and the surrounding schema/API documentation. Use [the frontend API contract](docs/frontend-api.md) for exact integration shapes and behavior. Run the full stack below when testing Django integration. Controlled real-Gemini verification and cloud deployment remain outstanding.
+The [documentation folder](documentation/README.md) contains the team guides and a downloadable [plain-text file tree](documentation/file-tree.txt).
+
+Backend developers: start with [the backend structure and request trees](documentation/backend-plan.md#file-tree-and-responsibility-boundaries) and the surrounding schema/API documentation. Use [the frontend API contract](documentation/frontend-api.md) for exact integration shapes and behavior. Run the full stack below when testing Django integration. Controlled real-Gemini verification and cloud deployment remain outstanding.
 
 The frontend adds `react-markdown` to render Markdown safely without injecting HTML. It installs through the existing npm workspace, requires no extra service or provider key, and is bundled into the static build. Raw HTML and remote images are disabled.
 
@@ -88,7 +90,7 @@ CI reports three checks: `frontend`, `backend`, and `compose`. Frontend validati
 
 Start a short feature branch from an up-to-date `develop`, for example `feature/UI-1-notetaking`. Open its pull request against `develop`. Promote reviewed, tested changes from `develop` to `main` through a separate pull request.
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) for the Scrum workflow and Definition of Done, and [docs/sprint-1.md](docs/sprint-1.md) for the current backlog and missing infrastructure work.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for the Scrum workflow and Definition of Done, and [documentation/sprint-1.md](documentation/sprint-1.md) for the current backlog and missing infrastructure work.
 
 ## Deployment boundary
 

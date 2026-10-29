@@ -301,7 +301,7 @@ There is no recurring Docker HTTP health probe. The public `/api/health/` endpoi
 | Frontend integration | `frontend/src/ApiSession.tsx`, `App.tsx`, `study-client.ts`, `StudyPanel.tsx`, `HealthStatus.tsx` | Sign-in/out, private-state reset, error details, new conversation, manual health recheck |
 | Visual prototype | `frontend/src/styles.css`, `Brand.tsx`, `QuizView.tsx`, `assets/fonts/`, `.gitignore` | Shared visual tokens, bundled font and license, folded mobile library; generated design reports stay untracked |
 | Tests | `core/test_study.py`, `frontend/src/ApiSession.test.tsx`, `App.test.tsx`, `HealthStatus.test.tsx`, `study-client.test.ts` | Regression tests for the added behavior and trust boundaries |
-| CI/docs | `.github/workflows/ci.yml`, `README.md`, `docs/frontend-api.md`, `docs/backend-plan.md` | Stacked-branch checks, bounded proxy-startup retry, implemented contracts and architecture maps |
+| CI/docs | `.github/workflows/ci.yml`, `README.md`, `documentation/frontend-api.md`, `documentation/backend-plan.md` | Stacked-branch checks, bounded proxy-startup retry, implemented contracts and architecture maps |
 
 The frontend now has a stone and charcoal visual treatment, replacing purple, gradients, rounded cards, and decorative shadows. `ApiSession` owns session state independently of visual presentation; `study-client.ts` owns transport. A frontend developer can replace markup/styles while preserving component props, accessible labels, and API types. Tests use accessible controls and behavior rather than CSS selectors.
 
@@ -349,7 +349,7 @@ The main remaining design limitation is information density on a narrow phone: s
 - **BE-1:** 28 Django tests pass against PostgreSQL, with clean system and migration checks. Notes and quizzes survived a backend restart; the temporary smoke-test accounts and records were then removed.
 - **Frontend checks:** 38 tests plus the environment-bootstrap test pass; TypeScript and the production build pass. Health tests verify one startup request, no recurring timer, and manual retry.
 
-This evidence supports review of the increment. It does not establish cloud retrieval, a successful real-provider call, or completion of the team's Definition of Done. Keep the workbook statuses unchanged until the team reviews those remaining criteria. This branch is stacked on frontend PR #3 so the reviewer sees only this increment; retarget it to `develop` after that dependency is merged.
+This evidence supports review of the increment. It does not establish cloud retrieval, a successful real-provider call, or completion of the team's Definition of Done. Keep the workbook statuses unchanged until the team reviews those remaining criteria. Backend PR #10 integrates into frontend PR #3; the combined frontend PR then integrates into `develop` after its checks pass. Merging does not mark the workbook stories Done.
 
 ## Verification and deployment
 
