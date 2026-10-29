@@ -1,5 +1,16 @@
 from django.urls import path
 
-from .views import health
+from . import auth_views, views
 
-urlpatterns = [path("health/", health, name="health")]
+urlpatterns = [
+    path("health/", views.health, name="health"),
+    path("auth/csrf/", auth_views.csrf, name="csrf"),
+    path("auth/login/", auth_views.sign_in, name="login"),
+    path("auth/me/", auth_views.me, name="me"),
+    path("auth/logout/", auth_views.sign_out, name="logout"),
+    path("notes/", views.NoteListCreateView.as_view(), name="notes"),
+    path("notes/<uuid:pk>/", views.NoteUpdateView.as_view(), name="note-detail"),
+    path("notes/<uuid:pk>/chat/", views.NoteChatView.as_view(), name="note-chat"),
+    path("notes/<uuid:pk>/quiz/", views.GenerateQuizView.as_view(), name="note-quiz"),
+    path("quizzes/", views.QuizListCreateView.as_view(), name="quizzes"),
+]

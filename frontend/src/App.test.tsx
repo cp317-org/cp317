@@ -1,75 +1,186 @@
-import { StrictMode } from 'react'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import type { Note } from './study-client'
 
-function healthResponse(body: unknown = { status: 'ok', database: 'ok' }, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  })
+const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+const apiNote: Note = { id: 'n1', title: 'Backend note', content: '# A saved note', updated_at: '2026-10-28T12:00:00Z' }
+
+beforeEach(() => { window.localStorage.clear() })
+
+async function openDemo() {
+  const result = render(<App />)
+  await waitFor(() => expect(screen.getByLabelText('Note title')).toHaveValue('Scrum fundamentals'))
+  return result
 }
 
-describe('development connection', () => {
-  it('shows a pending check before services respond', () => {
-    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
-    render(<App />)
-    expect(screen.getByRole('status')).toHaveTextContent('Checking services')
-    expect(screen.getByRole('button', { name: /check connection/i })).toBeDisabled()
-    expect(screen.getByText(/features are not implemented yet/i)).toBeInTheDocument()
+describe('notes workspace', () => {
+  it('closes the folded library after choosing a note', async () => {
+    await openDemo()
+    const toggle = screen.getByRole('button', { name: 'Library' })
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Open note Designing a REST API' }))
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByLabelText('Note title')).toHaveValue('Designing a REST API')
   })
 
-  it('confirms both the API and database through the relative API URL', async () => {
-    const request = vi.fn().mockResolvedValue(healthResponse())
-    vi.stubGlobal('fetch', request)
-    render(<App />)
-    expect(await screen.findByText('Ready for development')).toBeInTheDocument()
-    expect(request).toHaveBeenCalledWith('/api/health/', { signal: expect.any(AbortSignal) })
-    expect(screen.getByRole('status')).toHaveTextContent('PostgreSQL database are connected')
-  })
-
-  it.each([
-    ['an unavailable backend', () => Promise.resolve(healthResponse({}, 503))],
-    ['a network failure', () => Promise.reject(new TypeError('Failed to fetch'))],
-    ['an invalid health response', () => Promise.resolve(healthResponse({ status: 'ok' }))],
-  ])('shows a recovery action for %s', async (_label, respond) => {
-    vi.stubGlobal('fetch', vi.fn(respond))
-    render(<App />)
-    expect(await screen.findByText('Services unavailable')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /retry connection/i })).toBeEnabled()
-  })
-
-  it('retries a failed check and recovers when services are ready', async () => {
-    const request = vi.fn()
-      .mockResolvedValueOnce(healthResponse({}, 503))
-      .mockResolvedValueOnce(healthResponse())
-    vi.stubGlobal('fetch', request)
-    render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: /retry connection/i }))
-    expect(await screen.findByText('Ready for development')).toBeInTheDocument()
-    expect(request).toHaveBeenCalledTimes(2)
-  })
-
-  it('times out a stalled check instead of leaving the page connecting forever', async () => {
-    vi.useFakeTimers()
-    const request = vi.fn(() => new Promise(() => {}))
-    vi.stubGlobal('fetch', request)
-    render(<App />)
-    await act(() => vi.advanceTimersByTimeAsync(5000))
-    expect(screen.getByText('Services unavailable')).toBeInTheDocument()
-    const [, options] = request.mock.calls[0] as unknown as [string, RequestInit]
-    expect(options.signal?.aborted).toBe(true)
-  })
-
-  it('cancels stale checks when StrictMode re-runs the effect and on unmount', async () => {
-    const request = vi.fn().mockImplementation(() => Promise.resolve(healthResponse()))
-    vi.stubGlobal('fetch', request)
-    const { unmount } = render(<StrictMode><App /></StrictMode>)
-    await waitFor(() => expect(screen.getByText('Ready for development')).toBeInTheDocument())
-    expect(request).toHaveBeenCalledTimes(2)
-    expect(request.mock.calls[0][1].signal.aborted).toBe(true)
-    expect(request.mock.calls[1][1].signal.aborted).toBe(false)
+  it('creates, edits, searches, previews, and reopens a persisted note without a backend', async () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    const { unmount } = await openDemo()
+    fireEvent.click(screen.getByRole('button', { name: /new note/i }))
+    expect(screen.getByRole('button', { name: 'Save note' })).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Note title'), { target: { value: 'Integration plan' } })
+    fireEvent.change(screen.getByLabelText('Markdown note'), { target: { value: '# Contract\n\n**Keep data safe.**' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+    expect(screen.getByRole('heading', { name: 'Contract' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+    expect(await screen.findByText('Saved in this browser.')).toBeInTheDocument()
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'integration' } })
+    expect(screen.getByRole('button', { name: 'Open note Integration plan' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Designing a REST API/ })).not.toBeInTheDocument()
     unmount()
-    expect(request.mock.calls[1][1].signal.aborted).toBe(true)
+    render(<App />)
+    await waitFor(() => expect(screen.getByLabelText('Note title')).toHaveValue('Integration plan'))
+    expect(screen.getByLabelText('Markdown note')).toHaveValue('# Contract\n\n**Keep data safe.**')
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('preserves unsaved work when navigation is declined and disables tools until saved', async () => {
+    await openDemo()
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    fireEvent.change(screen.getByLabelText('Markdown note'), { target: { value: 'Unsaved important text' } })
+    expect(screen.getByRole('button', { name: /explain this note/i })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: /Designing a REST API/ }))
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(screen.getByLabelText('Markdown note')).toHaveValue('Unsaved important text')
+    fireEvent.change(screen.getByRole('combobox', { name: 'Data source' }), { target: { value: 'api' } })
+    expect(screen.getByRole('combobox', { name: 'Data source' })).toHaveValue('demo')
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+  })
+
+  it('supports chat follow-ups and saves a quiz for reopening and scoring', async () => {
+    const { unmount } = await openDemo()
+    fireEvent.click(screen.getByRole('button', { name: 'Explain this note' }))
+    expect(await screen.findByText('Sample reply')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Ask about this note'), { target: { value: 'What is a sprint review?' } })
+    fireEvent.click(screen.getByRole('button', { name: /send message/i }))
+    await waitFor(() => expect(screen.getAllByText('Sample reply')).toHaveLength(2))
+    fireEvent.click(screen.getByRole('button', { name: 'Saved quizzes' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Notes' }))
+    expect(screen.getAllByText('Sample reply')).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: 'New conversation' }))
+    expect(screen.queryByText('Sample reply')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Ask about this note')).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Explain this note' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Practice quiz' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Generate quiz' }))
+    await screen.findByRole('button', { name: 'Save quiz' })
+    fireEvent.click(screen.getByRole('button', { name: 'Saved quizzes' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Notes' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Save quiz' }))
+    expect(await screen.findByText(/Saved. Find it under Saved quizzes/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Saved quizzes' }))
+    expect(screen.getByRole('heading', { name: 'Scrum fundamentals · practice', level: 1 })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Check answers' })).toBeDisabled()
+    const questions = screen.getAllByRole('group')
+    fireEvent.click(within(questions[0]).getAllByRole('radio')[0])
+    fireEvent.click(within(questions[1]).getAllByRole('radio')[1])
+    fireEvent.click(screen.getByRole('button', { name: 'Check answers' }))
+    expect(screen.getByRole('status')).toHaveTextContent('2 of 2 correct')
+    unmount()
+    await openDemo()
+    fireEvent.click(screen.getByRole('button', { name: 'Saved quizzes' }))
+    expect(screen.getByRole('heading', { name: 'Scrum fundamentals · practice', level: 1 })).toBeInTheDocument()
+  })
+})
+
+describe('backend integration', () => {
+  it('keeps a newly saved quiz when an older library response arrives afterward', async () => {
+    let resolveLibrary!: (response: Response) => void
+    const quiz = { note_id: 'n1', title: 'New practice', questions: [{ id: 'q1', prompt: 'Which one?', options: ['A', 'B'], answer_index: 0, explanation: 'A is correct.' }] }
+    vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+      if (url.endsWith('/auth/me/')) return response({ user: { id: '1', username: 'student' } })
+      if (url.endsWith('/health/')) return response({ status: 'ok', database: 'ok' })
+      if (url.endsWith('/notes/')) return response([apiNote])
+      if (url.endsWith('/quiz/')) return response(quiz)
+      if (options.method === 'POST') return response({ ...quiz, id: 'quiz1', created_at: apiNote.updated_at })
+      return new Promise<Response>(resolve => { resolveLibrary = resolve })
+    }))
+    await openDemo()
+    fireEvent.change(screen.getByRole('combobox', { name: 'Data source' }), { target: { value: 'api' } })
+    await waitFor(() => expect(screen.getByLabelText('Note title')).toHaveValue('Backend note'))
+    fireEvent.click(screen.getByRole('button', { name: 'Practice quiz' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Generate quiz' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Save quiz' }))
+    await screen.findByText(/Saved. Find it under Saved quizzes/)
+    await act(async () => { resolveLibrary(response([])) })
+    fireEvent.click(screen.getByRole('button', { name: 'Saved quizzes' }))
+    expect(screen.getByRole('heading', { level: 1, name: 'New practice' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Open quiz New practice' })).toBeInTheDocument()
+  })
+
+  it('shows missing API routes without substituting demo notes, and can retry', async () => {
+    let available = false
+    const fetch = vi.fn(async (url: string) => {
+      if (url.endsWith('/auth/me/')) return response({ user: { id: '1', username: 'student' } })
+      if (url.endsWith('/health/')) return response({ status: 'ok', database: 'ok' })
+      return available ? response(url.endsWith('/notes/') ? [apiNote] : []) : response({}, 404)
+    })
+    vi.stubGlobal('fetch', fetch)
+    await openDemo()
+    fireEvent.change(screen.getByRole('combobox', { name: 'Data source' }), { target: { value: 'api' } })
+    expect(await screen.findByRole('alert')).toHaveTextContent('404')
+    expect(screen.getByLabelText('Note title')).toHaveValue('')
+    expect(screen.queryByRole('button', { name: /Scrum fundamentals/ })).not.toBeInTheDocument()
+    expect(await screen.findByText('API + database online')).toBeInTheDocument()
+    available = true
+    fireEvent.click(screen.getByRole('button', { name: 'Retry library' }))
+    await waitFor(() => expect(screen.getByLabelText('Note title')).toHaveValue('Backend note'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('preserves edited content after a failed API save and sends the same data on retry', async () => {
+    let failSave = true
+    const fetch = vi.fn(async (url: string, options: RequestInit) => {
+      if (url.endsWith('/auth/me/')) return response({ user: { id: '1', username: 'student' } })
+      if (url.endsWith('/health/')) return response({ status: 'ok', database: 'ok' })
+      if (options?.method === 'PATCH') return failSave ? response({}, 503) : response({ ...apiNote, content: 'Changed content' })
+      return response(url.endsWith('/notes/') ? [apiNote] : [])
+    })
+    vi.stubGlobal('fetch', fetch)
+    await openDemo()
+    fireEvent.change(screen.getByRole('combobox', { name: 'Data source' }), { target: { value: 'api' } })
+    await waitFor(() => expect(screen.getByLabelText('Note title')).toHaveValue('Backend note'))
+    fireEvent.change(screen.getByLabelText('Markdown note'), { target: { value: 'Changed content' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('503')
+    expect(screen.getByLabelText('Markdown note')).toHaveValue('Changed content')
+    failSave = false
+    fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+    expect(await screen.findByText('Saved to the API.')).toBeInTheDocument()
+    expect(fetch).toHaveBeenLastCalledWith('/api/notes/n1/', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ title: 'Backend note', content: 'Changed content' }) }))
+  })
+
+  it('does not insert a late chat response into another note', async () => {
+    let resolveChat!: (response: Response) => void
+    const fetch = vi.fn(async (url: string) => {
+      if (url.endsWith('/health/')) return response({ status: 'ok', database: 'ok' })
+      if (url.endsWith('/auth/me/')) return response({ user: { id: '1', username: 'student' } })
+      if (url.endsWith('/chat/')) return new Promise<Response>(resolve => { resolveChat = resolve })
+      return response(url.endsWith('/notes/') ? [apiNote, { ...apiNote, id: 'n2', title: 'Another note' }] : [])
+    })
+    vi.stubGlobal('fetch', fetch)
+    await openDemo()
+    fireEvent.change(screen.getByRole('combobox', { name: 'Data source' }), { target: { value: 'api' } })
+    await waitFor(() => expect(screen.getByLabelText('Note title')).toHaveValue('Backend note'))
+    fireEvent.click(screen.getByRole('button', { name: 'Explain this note' }))
+    fireEvent.click(screen.getByRole('button', { name: /Another note/ }))
+    await act(async () => { resolveChat(response({ role: 'assistant', content: 'Late answer for old note' })) })
+    expect(screen.getByLabelText('Note title')).toHaveValue('Another note')
+    expect(screen.queryByText('Late answer for old note')).not.toBeInTheDocument()
   })
 })

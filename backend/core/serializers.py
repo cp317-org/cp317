@@ -1,0 +1,110 @@
+import json
+
+from django.shortcuts import get_object_or_404
+from rest_framework import serializers
+
+from .models import Note, Quiz
+
+
+class TextField(serializers.CharField):
+    """Require actual strings; preserve Markdown indentation and line breaks."""
+
+    def __init__(self, **kwargs):
+        super().__init__(trim_whitespace=False, **kwargs)
+
+    def to_internal_value(self, data):
+        if not isinstance(data, str) or not data.strip():
+            raise serializers.ValidationError("Enter nonblank text.")
+        return super().to_internal_value(data)
+
+
+class NoteSerializer(serializers.ModelSerializer):
+    title = TextField(max_length=200)
+    content = TextField(max_length=100_000)
+
+    class Meta:
+        model = Note
+        fields = ["id", "title", "content", "updated_at"]
+        read_only_fields = ["id", "updated_at"]
+
+
+class ChatMessageSerializer(serializers.Serializer):
+    role = serializers.ChoiceField(choices=["user", "assistant"])
+    content = TextField(max_length=12_000)
+
+    def validate(self, attrs):
+        if attrs["role"] == "user" and len(attrs["content"]) > 4000:
+            raise serializers.ValidationError("Keep each user message to 4,000 characters.")
+        return attrs
+
+
+class ChatRequestSerializer(serializers.Serializer):
+    messages = ChatMessageSerializer(many=True, min_length=1, max_length=21)
+
+    def validate_messages(self, messages):
+        if len(messages) % 2 == 0 or any(
+            message["role"] != ("user" if index % 2 == 0 else "assistant")
+            for index, message in enumerate(messages)
+        ):
+            raise serializers.ValidationError("Alternate user and assistant messages, starting and ending with user.")
+        if sum(len(message["content"]) for message in messages) > 40_000:
+            raise serializers.ValidationError("Conversation is too long. Start a new conversation.")
+        return messages
+
+
+class GenerateQuizRequestSerializer(serializers.Serializer):
+    def to_internal_value(self, data):
+        if not isinstance(data, dict) or data:
+            raise serializers.ValidationError({"non_field_errors": ["Send an empty JSON object; generation uses the saved note."]})
+        return {}
+
+
+class AnswerIndexField(serializers.IntegerField):
+    def to_internal_value(self, data):
+        if type(data) is not int:
+            raise serializers.ValidationError("Use a zero-based integer answer index.")
+        return super().to_internal_value(data)
+
+
+class QuizQuestionSerializer(serializers.Serializer):
+    id = TextField(max_length=64)
+    prompt = TextField(max_length=2000)
+    options = serializers.ListField(child=TextField(max_length=500), min_length=2, max_length=6)
+    answer_index = AnswerIndexField(min_value=0)
+    explanation = TextField(max_length=2000)
+
+    def validate(self, attrs):
+        if attrs["answer_index"] >= len(attrs["options"]):
+            raise serializers.ValidationError({"answer_index": "Select an existing option."})
+        return attrs
+
+
+class QuizDraftSerializer(serializers.Serializer):
+    """Use the same content rules for generated drafts and client-submitted saves."""
+    note_id = serializers.UUIDField()
+    title = TextField(max_length=255)
+    questions = QuizQuestionSerializer(many=True, min_length=1, max_length=10)
+
+    def validate(self, attrs):
+        ids = [question["id"] for question in attrs["questions"]]
+        if len(ids) != len(set(ids)):
+            raise serializers.ValidationError({"questions": "Question IDs must be unique."})
+        if len(json.dumps(attrs, ensure_ascii=False, default=str).encode("utf-8")) > 65_536:
+            raise serializers.ValidationError("Keep a quiz draft to 64 KiB or less.")
+        return attrs
+
+
+class QuizSerializer(QuizDraftSerializer, serializers.ModelSerializer):
+    class Meta:
+        model = Quiz
+        fields = ["id", "note_id", "title", "questions", "created_at"]
+        read_only_fields = ["id", "created_at"]
+
+    def validate_note_id(self, value):
+        get_object_or_404(Note.objects.filter(owner=self.context["request"].user), pk=value)
+        return value
+
+
+class LoginSerializer(serializers.Serializer):
+    username = TextField(max_length=150)
+    password = TextField(max_length=4096, write_only=True)
