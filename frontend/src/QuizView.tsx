@@ -9,7 +9,7 @@ export function QuizView({ quiz }: { quiz: QuizDraft }) {
   const correct = quiz.questions.filter(question => answers[question.id] === question.answer_index).length
   return <div className="quiz-view">
     {quiz.questions.map((question, index) => <fieldset key={question.id} className="quiz-question" disabled={checked}>
-      <legend><span className="question-number">{String(index + 1).padStart(2, '0')}</span>{question.prompt}</legend>
+      <legend><span className="question-number">{index + 1}.</span>{question.prompt}</legend>
       {question.options.map((option, optionIndex) => <label key={optionIndex} className={`answer-option${checked && optionIndex === question.answer_index ? ' correct' : checked && answers[question.id] === optionIndex ? ' incorrect' : ''}`}>
         <input type="radio" name={`${groupId}-${question.id}`} value={optionIndex} checked={answers[question.id] === optionIndex} onChange={() => setAnswers(current => ({ ...current, [question.id]: optionIndex }))} /><span>{option}</span>
         {checked && optionIndex === question.answer_index && <small>Correct answer</small>}

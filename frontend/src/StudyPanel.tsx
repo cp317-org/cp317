@@ -54,8 +54,8 @@ export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz }: Pr
     finally { if (active.current) setQuizSaving(false) }
   }
 
-  return <aside className="study-panel" aria-label="Study tools" hidden={hidden}>
-    <header className="study-heading"><p className="eyebrow">STUDY TOOLS</p><h2>Study companion</h2><p>Explore and practice your saved notes.</p></header>
+  return <aside id="study-tools" className="study-panel" aria-label="Study tools" hidden={hidden}>
+    <header className="study-heading"><h2>Study tools</h2><p>Ask about your note or test what you know.</p></header>
     <div className="study-tabs" aria-label="Study tool">
       <button aria-pressed={tab === 'chat'} onClick={() => setTab('chat')}>Ask AI</button>
       <button aria-pressed={tab === 'quiz'} onClick={() => setTab('quiz')}>Practice quiz</button>
@@ -65,8 +65,9 @@ export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz }: Pr
       {!ready && <p className="panel-hint">Save your note and any changes to use the study tools.</p>}
       {mode === 'demo' && <p className="panel-hint demo-hint">Sample responses · No AI provider is connected.</p>}
       {tab === 'chat' ? <>
+        {messages.length > 0 && <button className="button quiet" disabled={Boolean(pendingPrompt)} onClick={() => { setMessages([]); setChatError(''); setPrompt('') }}>New conversation</button>}
         <div className="chat-log" aria-live="polite" aria-busy={Boolean(pendingPrompt)}>
-          {messages.length === 0 && !pendingPrompt && <div className="empty-state chat-empty"><span className="empty-icon" aria-hidden="true">✧</span><h3>Understand your notes.</h3><p>Explore an idea, fill a knowledge gap, or ask for an example.</p></div>}
+          {messages.length === 0 && !pendingPrompt && <div className="empty-state chat-empty"><h3>A second look.</h3><p>Find the gaps, unpack an idea, or work through an example.</p></div>}
           {messages.map((message, index) => <div className={`chat-message ${message.role}`} key={index}><span className="message-label">{message.role === 'user' ? 'You' : mode === 'demo' ? 'Sample reply' : 'Study companion'}</span><div className="markdown-preview"><Markdown>{message.content}</Markdown></div></div>)}
           {pendingPrompt && <><div className="chat-message user"><span className="message-label">You</span><p>{pendingPrompt}</p></div><p className="loading-state" role="status">Preparing a response…</p></>}
         </div>

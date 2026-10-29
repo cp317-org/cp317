@@ -74,6 +74,13 @@ describe('demo storage', () => {
 })
 
 describe('API mode', () => {
+  it('shows safe backend error details without automatically retrying a failed save', async () => {
+    const fetch = vi.fn().mockResolvedValue(json({ detail: 'AI is not configured.' }, 503))
+    vi.stubGlobal('fetch', fetch)
+    await expect(createStudyClient('api').generateQuiz(note)).rejects.toThrow('AI is not configured.')
+    expect(fetch).toHaveBeenCalledOnce()
+  })
+
   it('sends create/update requests with session credentials and CSRF, encoding the note id', async () => {
     document.cookie = 'csrftoken=csrf-value; path=/'
     const fetch = vi.fn().mockResolvedValue(json(note))
@@ -109,6 +116,15 @@ describe('API mode', () => {
   it.each([401, 403])('reports authentication/permission failures (%s)', async status => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({}, status)))
     await expect(createStudyClient('api').listNotes()).rejects.toThrow('Access denied')
+  })
+
+  it('shows how to recover when the server rejects a long conversation', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({
+      detail: 'Check the submitted fields.',
+      errors: { messages: ['Conversation is too long. Start a new conversation.'] },
+    }, 400)))
+    await expect(createStudyClient('api').chat(note, [{ role: 'user', content: 'Explain' }]))
+      .rejects.toThrow('Start a new conversation.')
   })
 
   it('never substitutes demo notes when the backend route is missing', async () => {

@@ -2,7 +2,7 @@
 
 CP317 web application for Markdown notes, AI note enhancement, quizzes, and later community and video features.
 
-This project uses React, Vite, and TypeScript for the frontend; Django 5.2 and Django REST Framework for the backend; and PostgreSQL for data. The Sprint 1 frontend supports Markdown notes, a searchable library, AI conversation, and saved practice quizzes. The backend currently provides only an API health endpoint; notes, authentication, AI, and quiz endpoints still need implementation.
+This project uses React, Vite, and TypeScript for the frontend; Django 5.2 and Django REST Framework for the backend; and PostgreSQL for data. The Sprint 1 frontend supports Markdown notes, a searchable library, AI conversation, and saved practice quizzes. The backend provides session authentication, owned Markdown notes, saved quizzes, and callable Gemini chat/quiz services. AI requires server-side configuration; local database persistence is implemented, while cloud deployment remains separate work.
 
 ## Try the frontend MVP
 
@@ -13,7 +13,9 @@ npm run dev:frontend
 
 Open http://localhost:5173. **Browser demo** works without Docker: create/edit/save notes, preview Markdown, ask sample AI questions, and generate/save/reopen sample quizzes. Saved demo data stays in this browser; it is not cloud storage. **Backend API** mode sends real requests and shows failures while endpoints are missing. It never uploads the demo data automatically.
 
-Backend developers: start with [the backend implementation plan](docs/backend-plan.md) for database tables, endpoints, build order, and completion gates. Use [the frontend API contract](docs/frontend-api.md) for exact integration shapes and behavior. Run the full stack below when testing Django integration. Authentication, cloud persistence, and real AI generation remain backend work.
+The [documentation folder](documentation/README.md) contains the team guides and a downloadable [plain-text file tree](documentation/file-tree.txt).
+
+Backend developers: start with [the backend structure and request trees](documentation/backend-plan.md#file-tree-and-responsibility-boundaries) and the surrounding schema/API documentation. Use [the frontend API contract](documentation/frontend-api.md) for exact integration shapes and behavior. Run the full stack below when testing Django integration. Controlled real-Gemini verification and cloud deployment remain outstanding.
 
 The frontend adds `react-markdown` to render Markdown safely without injecting HTML. It installs through the existing npm workspace, requires no extra service or provider key, and is bundled into the static build. Raw HTML and remote images are disabled.
 
@@ -63,6 +65,12 @@ docker compose exec backend python manage.py migrate
 docker compose exec backend python manage.py createsuperuser
 ```
 
+Use the superuser to create ordinary student accounts in `/admin/`, then choose **Backend API** in Studyspace and sign in. Students do not need staff access.
+
+Optional AI: set `GEMINI_API_KEY` and `GEMINI_MODEL` in the backend `.env`, then recreate the backend with `docker compose up -d --force-recreate backend`. No key is needed for notes or saved quizzes. Never put the key in a `VITE_` variable.
+
+Compose waits for API readiness once at startup and then stops checking it. The API workspace also checks once when opened; later checks use **Check connection** / **Retry connection**. For a manual terminal check, run `curl --fail http://localhost:8000/api/health/`. There is no recurring API health polling.
+
 Commit model changes together with their migration files. A superuser is optional for local admin access; do not share its password or use production data locally.
 
 ## Before a pull request
@@ -82,7 +90,7 @@ CI reports three checks: `frontend`, `backend`, and `compose`. Frontend validati
 
 Start a short feature branch from an up-to-date `develop`, for example `feature/UI-1-notetaking`. Open its pull request against `develop`. Promote reviewed, tested changes from `develop` to `main` through a separate pull request.
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) for the Scrum workflow and Definition of Done, and [docs/sprint-1.md](docs/sprint-1.md) for the current backlog and missing infrastructure work.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for the Scrum workflow and Definition of Done, and [documentation/sprint-1.md](documentation/sprint-1.md) for the current backlog and missing infrastructure work.
 
 ## Deployment boundary
 

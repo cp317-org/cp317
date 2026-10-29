@@ -15,6 +15,16 @@ async function openDemo() {
 }
 
 describe('notes workspace', () => {
+  it('closes the folded library after choosing a note', async () => {
+    await openDemo()
+    const toggle = screen.getByRole('button', { name: 'Library' })
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Open note Designing a REST API' }))
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByLabelText('Note title')).toHaveValue('Designing a REST API')
+  })
+
   it('creates, edits, searches, previews, and reopens a persisted note without a backend', async () => {
     const fetch = vi.fn()
     vi.stubGlobal('fetch', fetch)
@@ -62,6 +72,10 @@ describe('notes workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Saved quizzes' }))
     fireEvent.click(screen.getByRole('button', { name: 'Notes' }))
     expect(screen.getAllByText('Sample reply')).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: 'New conversation' }))
+    expect(screen.queryByText('Sample reply')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Ask about this note')).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Explain this note' })).toBeEnabled()
     fireEvent.click(screen.getByRole('button', { name: 'Practice quiz' }))
     fireEvent.click(screen.getByRole('button', { name: 'Generate quiz' }))
     await screen.findByRole('button', { name: 'Save quiz' })
@@ -89,6 +103,7 @@ describe('backend integration', () => {
     let resolveLibrary!: (response: Response) => void
     const quiz = { note_id: 'n1', title: 'New practice', questions: [{ id: 'q1', prompt: 'Which one?', options: ['A', 'B'], answer_index: 0, explanation: 'A is correct.' }] }
     vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+      if (url.endsWith('/auth/me/')) return response({ user: { id: '1', username: 'student' } })
       if (url.endsWith('/health/')) return response({ status: 'ok', database: 'ok' })
       if (url.endsWith('/notes/')) return response([apiNote])
       if (url.endsWith('/quiz/')) return response(quiz)
@@ -110,9 +125,11 @@ describe('backend integration', () => {
 
   it('shows missing API routes without substituting demo notes, and can retry', async () => {
     let available = false
-    const fetch = vi.fn(async (url: string) => url.endsWith('/health/')
-      ? response({ status: 'ok', database: 'ok' })
-      : available ? response(url.endsWith('/notes/') ? [apiNote] : []) : response({}, 404))
+    const fetch = vi.fn(async (url: string) => {
+      if (url.endsWith('/auth/me/')) return response({ user: { id: '1', username: 'student' } })
+      if (url.endsWith('/health/')) return response({ status: 'ok', database: 'ok' })
+      return available ? response(url.endsWith('/notes/') ? [apiNote] : []) : response({}, 404)
+    })
     vi.stubGlobal('fetch', fetch)
     await openDemo()
     fireEvent.change(screen.getByRole('combobox', { name: 'Data source' }), { target: { value: 'api' } })
@@ -129,6 +146,7 @@ describe('backend integration', () => {
   it('preserves edited content after a failed API save and sends the same data on retry', async () => {
     let failSave = true
     const fetch = vi.fn(async (url: string, options: RequestInit) => {
+      if (url.endsWith('/auth/me/')) return response({ user: { id: '1', username: 'student' } })
       if (url.endsWith('/health/')) return response({ status: 'ok', database: 'ok' })
       if (options?.method === 'PATCH') return failSave ? response({}, 503) : response({ ...apiNote, content: 'Changed content' })
       return response(url.endsWith('/notes/') ? [apiNote] : [])
@@ -151,6 +169,7 @@ describe('backend integration', () => {
     let resolveChat!: (response: Response) => void
     const fetch = vi.fn(async (url: string) => {
       if (url.endsWith('/health/')) return response({ status: 'ok', database: 'ok' })
+      if (url.endsWith('/auth/me/')) return response({ user: { id: '1', username: 'student' } })
       if (url.endsWith('/chat/')) return new Promise<Response>(resolve => { resolveChat = resolve })
       return response(url.endsWith('/notes/') ? [apiNote, { ...apiNote, id: 'n2', title: 'Another note' }] : [])
     })
