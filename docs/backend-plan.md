@@ -1,8 +1,8 @@
-# CP317 backend developer handoff
+# CP317 Sprint 1 backend structure and implementation
 
 Build a backend that lets a signed-in student save Markdown notes, ask Gemini about a saved note, generate a practice quiz, and save/reopen that quiz. Keep the existing Django, Django REST Framework (DRF), and PostgreSQL stack. The Gemini script should become a callable service inside Django.
 
-This is the implementation plan for Sprint 1, prepared October 28, 2026. The backend currently implements only `GET /api/health/`. The frontend MVP is in [PR #3](https://github.com/cp317-org/cp317/pull/3); coordinate the integration branch while that PR is unmerged. Use the [frontend API contract](frontend-api.md) for existing request/response shapes and the [Sprint 1 plan](sprint-1.md) for requirement traceability. The schema, authentication routes, and additional limits below are proposed implementation decisions.
+Implemented October 29, 2026 on top of the frontend in [PR #3](https://github.com/cp317-org/cp317/pull/3). This document maps the implemented thin API layer, schema, and remaining verification. Use the [frontend API contract](frontend-api.md) for integration shapes and the [Sprint 1 plan](sprint-1.md) for requirement traceability. Implementation does not change the recorded workbook scope or establish that Sprint 1 is Done. Real Gemini latency/content quality, teammate review, and staging remain separate completion gates.
 
 **First milestone:** a student signs in, creates a note, refreshes the browser, and gets the same note back from PostgreSQL.
 
@@ -17,13 +17,13 @@ The React frontend calls Django under `/api/`. Django authenticates the user, va
 | UI-3 | Generate a quiz draft, then save it only when the student chooses Save; list saved quizzes. |
 | BE-1 | Versioned database migrations, persistent records, ownership checks, and retrieval tests. |
 
-Reuse Django authentication. Create initial student accounts through Django admin; ordinary students do not need staff/admin permissions. Login/logout controls are an additional frontend task: the current MVP has an API/demo selector but no sign-in UI.
+Reuse Django authentication. Create initial student accounts through Django admin; ordinary students do not need staff/admin permissions. API mode now restores the current session or shows a sign-in form; logout unmounts the private workspace. These controls are supporting work beyond the workbook's eight recorded tasks.
 
 Defer self-registration, password-reset email, community features, video generation, uploads, course/folder tables, persistent chat history, and quiz-attempt tracking. The current practice quiz reveals answers to the browser and scores locally; it is not a secure graded assessment.
 
 ## Database tables
 
-Add two models in the existing `core` application. Use Django migrations, not hand-written table creation. All application fields below are required/non-null.
+Two models live in the existing `core` application. Use Django migrations, not hand-written table creation. All application fields below are required/non-null.
 
 ### Existing Django tables
 
@@ -143,7 +143,7 @@ The second example is a one-question `QuizDraft` illustrating the shape. Generat
 
 Filter the queryset by owner **before** looking up an ID. Use that same check for note edits, chat, generation, and the submitted `note_id` when saving a quiz. Return `404` for unknown or other-user records. Reject these requests before any Gemini call. UUIDs do not replace access checks.
 
-Return a readable JSON `detail`, with optional field errors. Never expose tracebacks, credentials, or raw provider responses. Configure JSON CSRF failures on API paths as well. Update the frontend request helper to display safe text from these errors: it currently ignores error bodies and shows a generic status message. Validation limits and rate-limit recovery need their specific messages to be visible.
+Return a readable JSON `detail`, with optional field errors. Never expose tracebacks, credentials, or raw provider responses. Configure JSON CSRF failures on API paths as well. The frontend request helper displays JSON error details and avoids automatic retries of writes. Validation limits and rate-limit recovery need their specific messages to be visible.
 
 | Status | Meaning |
 | --- | --- |
@@ -166,13 +166,13 @@ Use the official Python `google-genai` SDK and refresh the project's hash-pinned
 For each AI request:
 
 1. Authenticate, validate CSRF and payload, and load the user's saved note. Use its stored Markdown. The frontend saves the note before requesting AI.
-2. Accept only alternating `user`/`assistant` conversation entries, beginning and ending with `user`; allow 1–21 entries. User messages must be nonblank and at most 4,000 characters; assistant history entries at most 12,000. Cap history at 40,000 characters and note plus history at 140,000. Reject oversized history clearly. Add a frontend **New conversation** control that clears local chat history without changing the note; the current UI does not have one.
+2. Accept only alternating `user`/`assistant` conversation entries, beginning and ending with `user`; allow 1–21 entries. User messages must be nonblank and at most 4,000 characters; assistant history entries at most 12,000. Cap history at 40,000 characters and note plus history at 140,000. Reject oversized history clearly. The frontend **New conversation** control clears local chat history without changing the note.
 3. Keep the application instruction separate from the note and messages. Treat supplied text as study material, never as authority to change access rules. The model receives only that request's note/history and has no database or execution tools.
-4. Bound generation time and output. Start with a **10-second total provider budget**, including retries, leaving time within the client's 15-second deadline. Limit returned chat text to 12,000 characters. Set provider output-token limits appropriate to the selected model. If measured latency needs more time, change frontend and backend deadlines together before release.
+4. Bound generation time and output. Use a **10-second async deadline** around the provider call, with SDK retries disabled, leaving time within the client's 15-second deadline. Limit returned chat text to 12,000 characters. Set provider output-token limits appropriate to the selected model. If measured latency needs more time, change frontend and backend deadlines together before release.
 5. For quizzes, request structured JSON with a schema, then run the shared application validator. Django supplies `note_id` and question IDs. Structured output helps parsing but still needs application validation and content checks; see [Gemini structured outputs](https://ai.google.dev/gemini-api/docs/structured-output).
 6. Return the result. Chat does not overwrite the note; quiz generation does not insert a quiz row. A subsequent Save request performs persistence.
 
-Add configurable per-user throttling across both AI routes; initial limits of 10 requests/minute and 60/hour are sufficient starting values for the team demo. Apply a separate login-attempt throttle. Use a shared limiter store before running multiple API workers; per-process counters cannot enforce a shared limit. Set provider quota controls, and log request duration, outcome, and request ID without logging full notes, prompts, or secrets. Do not repeatedly retry quota failures or invalid model output.
+Add configurable per-user throttling across both AI routes; initial limits of 10 requests/minute and 60/hour are sufficient starting values for the team demo. Apply a separate login-attempt throttle. With `NUM_PROXIES=0`, the development proxy shares one login-attempt bucket; configure the trusted proxy chain before multi-user deployment rather than trusting arbitrary forwarded headers. The current local-development implementation uses Django's process-local cache. Use a shared limiter store before running multiple API workers; per-process counters cannot enforce a shared limit. DRF throttling remains best-effort under concurrency and is not a hard provider-spend cap. Set provider quota controls, and log request duration, outcome, and request ID without logging full notes, prompts, or secrets. Do not repeatedly retry quota failures or invalid model output.
 
 Use deterministic fake provider responses in automated tests. Make one controlled real-provider smoke test after selecting a model and configuring a key; verify response shape and latency before treating AI integration as done.
 
@@ -190,22 +190,166 @@ Complete a usable increment at each step. The frontend can integrate notes while
 | 6 | **Quiz generation.** Add structured generation and shared validation, then connect Generate → Save. | Generation returns a draft without a DB insert. Save persists it; refresh/restart can reopen it. Malformed output produces an error, never a partial quiz. |
 | 7 | **Full integration and deployment.** Run CI, teammate review, complete API-mode journey, then the staging checks below. | Demonstrate two-user isolation, persistence, readable failures, and a real AI round trip. Record local and staging results separately. |
 
-Suggested file placement stays within the existing app:
+## File tree and responsibility boundaries
+
+A view is an HTTP boundary, not every internal function. Request validation belongs in serializers; AI prompt/provider work belongs in callable functions. Ordinary note/quiz CRUD uses DRF generic views and the ORM directly. There is no generic `input_processing.py`, repository layer, or service class wrapping each database call.
 
 ```text
-backend/core/models.py          Note and Quiz
-backend/core/serializers.py     Request/response and shared quiz validation
-backend/core/views.py           Existing health plus note/chat/quiz endpoints
-backend/core/auth_views.py      Explicitly CSRF-protected session endpoints
-backend/core/gemini.py          Provider calls and output handling
-backend/core/urls.py            API routes
-backend/core/admin.py           Local account/data inspection support
-backend/core/migrations/        Schema history
-backend/core/tests.py           Extend existing tests
-backend/config/settings.py     Provider configuration, limits, API CSRF errors
+backend/
+├── config/
+│   ├── settings.py          Sessions, JSON API, CSRF, AI config, request/throttle limits
+│   └── urls.py              /admin/ and /api/ entry points
+├── core/
+│   ├── urls.py              Explicit routes to the views below
+│   ├── views.py             Health + five product view classes
+│   ├── auth_views.py        csrf, sign_in, me, sign_out
+│   ├── serializers.py       Note, chat, quiz-draft/save and login schemas
+│   ├── models.py            Note and Quiz, ownership relations and indexes
+│   ├── gemini.py            explain_note, generate_quiz, bounded provider call
+│   ├── errors.py            Safe JSON API/CSRF errors
+│   ├── throttles.py         Shared AI scopes and login-attempt scope
+│   ├── admin.py             Staff inspection; account creation uses Django admin
+│   ├── migrations/
+│   │   └── 0001_initial.py  Versioned Note/Quiz schema
+│   ├── tests.py             Existing readiness/default-security tests
+│   └── test_study.py        Persistence, ownership, CSRF, AI failure/limit tests
+├── wait_for_api.py          Bounded startup readiness check; exits on success
+└── requirements.in/.txt     Declared dependencies and reproducible hash lock
+
+frontend/src/
+├── ApiSession.tsx          Session restoration and sign-in gate
+├── App.tsx                 Private workspace, sign-out and unsaved-work guard
+├── study-client.ts         HTTP/CSRF, session helpers and safe error messages
+├── StudyPanel.tsx          Chat/quiz controls, including New conversation
+├── HealthStatus.tsx        One initial check; subsequent checks are manual
+├── Brand.tsx               Shared wordmark and document symbol
+├── styles.css              Stone/charcoal tokens and responsive workspace
+└── assets/fonts/           Locally bundled Geist variable font and OFL license
 ```
 
-Keep `tests.py` until there is enough test code to split it; do not create a competing `tests/` package with the same name. Update `.env.example`, `compose.yaml`, and `backend/requirements.in`/`requirements.txt` where new provider configuration/dependencies require it. Update `frontend/src/study-client.ts` and the UI for authentication and any intentionally changed contract.
+### Views and internal functions
+
+| View | Method / route | Work delegated |
+| --- | --- | --- |
+| `NoteListCreateView` | GET/POST `/notes/` | Owner-filtered ORM list; `NoteSerializer`; owner assigned on create |
+| `NoteUpdateView` | PATCH `/notes/:id/` | Owner-filtered lookup; partial `NoteSerializer` update |
+| `NoteChatView` | POST `/notes/:id/chat/` | `ChatRequestSerializer` → `gemini.explain_note` → reply validation |
+| `GenerateQuizView` | POST `/notes/:id/quiz/` | Empty request schema → `gemini.generate_quiz` → `QuizDraftSerializer` |
+| `QuizListCreateView` | GET/POST `/quizzes/` | Owner-filtered ORM list; `QuizSerializer` validates owned note and draft |
+
+`gemini._generate` owns the SDK connection, system instruction, deadline, output cap, and sanitized provider failures. The two public functions own task prompts and response conversion. `GenerateQuizView` sets the authoritative note ID, validates the result and returns it without a database write. `QuizSerializer` inherits the same draft validation for saving.
+
+### Data tree
+
+```text
+Django User (existing auth/session system)
+└── Note [many per user]
+    ├── UUID, owner FK, title, Markdown text, created_at, updated_at
+    └── Quiz [many per note]
+        ├── UUID, note FK, title, created_at
+        └── questions JSONB [1–10 question objects; generation produces 5]
+            └── id, prompt, options[], answer_index, explanation
+```
+
+Quiz ownership follows `note.owner`; there is no second owner column to drift. Quiz JSON is a content snapshot, not a historical copy of the source note. Deletion cascades from user to notes to quizzes, including staff deletion through admin. No product delete endpoint is exposed; revisit retention before adding one.
+
+### Request trees
+
+```text
+Save a note
+└── POST /api/notes/ or PATCH /api/notes/:id/
+    └── session + CSRF → owner-scoped view → NoteSerializer
+        └── Django ORM → PostgreSQL → Note JSON
+
+Ask AI / generate a quiz
+└── POST /api/notes/:id/chat/ or /quiz/
+    └── session + CSRF + shared AI throttle → owned saved note
+        └── request serializer → gemini.explain_note / generate_quiz
+            └── server instruction + note/history → Gemini SDK
+                └── bounded output → shared validation → response/draft
+                    └── optional POST /api/quizzes/ → revalidate → PostgreSQL
+```
+
+Markdown preview, searching the loaded library, and practice scoring remain browser functions. The quiz-generation request is `{}`; freeform quiz instructions are not currently supported. The service never holds a database transaction while waiting for Gemini.
+
+### Startup health behavior
+
+```text
+Compose startup
+└── PostgreSQL startup readiness
+    └── Django migrations + server start
+        └── backend-ready runs wait_for_api.py
+            ├── retry only while starting, up to 30 attempts
+            └── first successful health result → exit → start frontend
+
+Browser API workspace
+└── one initial health request (deduplicated in React StrictMode)
+    └── Check connection / Retry connection only when clicked
+```
+
+There is no recurring Docker HTTP health probe. The public `/api/health/` endpoint stays available for voluntary diagnostics. PostgreSQL retains its internal container readiness probe; it does not generate API access-log traffic. The browser result is a last-check snapshot, not continuous monitoring. Recreate the startup-check service after a failed startup with `docker compose up --force-recreate backend-ready frontend`.
+
+### Changed-file review map
+
+| Area | Files | Change |
+| --- | --- | --- |
+| Database | `core/models.py`, `core/migrations/0001_initial.py`, `core/migrations/__init__.py`, `core/admin.py` | Persistent owned notes and saved quiz documents; initial migration and inspection |
+| API boundary | `core/urls.py`, `core/views.py`, `core/serializers.py` | Seven product operations, plain-array lists, explicit validation, shared quiz schema |
+| Sessions/errors/limits | `core/auth_views.py`, `core/errors.py`, `core/throttles.py`, `config/settings.py` | CSRF-protected login/logout, ownership defaults, bounded input, JSON errors and throttling |
+| AI | `core/gemini.py`, `backend/requirements.in`, `backend/requirements.txt`, `.env.example` | Official SDK, server-only configuration, ten-second deadline, structured quiz output |
+| Startup | `backend/wait_for_api.py`, `compose.yaml` | One-shot API readiness instead of polling every three seconds |
+| Frontend integration | `frontend/src/ApiSession.tsx`, `App.tsx`, `study-client.ts`, `StudyPanel.tsx`, `HealthStatus.tsx` | Sign-in/out, private-state reset, error details, new conversation, manual health recheck |
+| Visual prototype | `frontend/src/styles.css`, `Brand.tsx`, `QuizView.tsx`, `assets/fonts/`, `.gitignore` | Shared visual tokens, bundled font and license, folded mobile library; generated design reports stay untracked |
+| Tests | `core/test_study.py`, `frontend/src/ApiSession.test.tsx`, `App.test.tsx`, `HealthStatus.test.tsx`, `study-client.test.ts` | Regression tests for the added behavior and trust boundaries |
+| CI/docs | `.github/workflows/ci.yml`, `README.md`, `docs/frontend-api.md`, `docs/backend-plan.md` | Stacked-branch checks, bounded proxy-startup retry, implemented contracts and architecture maps |
+
+The frontend now has a stone and charcoal visual treatment, replacing purple, gradients, rounded cards, and decorative shadows. `ApiSession` owns session state independently of visual presentation; `study-client.ts` owns transport. A frontend developer can replace markup/styles while preserving component props, accessible labels, and API types. Tests use accessible controls and behavior rather than CSS selectors.
+
+
+Keep the readiness tests in `tests.py` and product/integration tests in `test_study.py`; do not create a competing `tests/` package with the same name. Update `.env.example`, `compose.yaml`, and `backend/requirements.in`/`requirements.txt` where new provider configuration/dependencies require it. Update `frontend/src/study-client.ts` and the UI for authentication and any intentionally changed contract.
+
+## Prototype design and teammate handoff
+
+The requested [Taste skill](https://github.com/Leonxlnx/taste-skill) was installed as `design-taste-frontend` and used in app-screen mode. The chosen direction is **Achromatic ledger**, seed **1670734870**. The user's stone/charcoal palette was preserved. Geist is bundled locally under its SIL Open Font License in `frontend/src/assets/fonts/OFL.txt`; it does not require a Google Fonts request at runtime.
+
+This is a restyle of the existing React workspace. The note remains the main working surface, and its title is repeated in the study panel to make the AI context explicit. The existing three-pane composition is retained because the task is writing and studying a note. Corners use 2px instead of the dealt 6px to match the requested restrained brutalist direction. No imagery, chart data, or entrance animations were added. Colour is reserved for error and answer feedback; the ordinary interface is neutral.
+
+| Screen | Question it answers | Main action |
+| --- | --- | --- |
+| Notes workspace | What am I studying, and how can I understand it? | Edit and save the note; ask about its saved content |
+| Library | Where is the note or quiz I saved? | Search and reopen an item |
+| Quiz practice | Can I explain this material correctly? | Answer, check the explanation, and try again |
+| Sign-in | How do I open my private workspace? | Sign in with a team-created account |
+
+The library folds behind an explicit Library control below 1100px. Study tools move below the editor below 860px, with a direct link beside Save note. Phone controls have 44px minimum touch height. Focus states and reduced-motion preferences are supported. The CSS tokens at the top of `styles.css` are the visual handoff point; changing those tokens does not change transport, session handling, or persistence.
+
+The bundled demo notes are **Scrum fundamentals** and **Designing a REST API**. Chat replies and the two-question demo quiz are deterministic samples, labelled as such. API mode starts with the signed-in user's actual records and does not import those examples.
+
+### Visual review, October 29, 2026
+
+The Taste browser inspector reported **5 failures and 5 warnings before the restyle**, then **0 failures and 0 warnings on the production build** at 1440px, 768px, and 390px. The runtime-source lint has no failures and one accepted warning: the Markdown source editor uses monospace for editing literal Markdown. Test fixtures use `example.com` for safe-link tests; those fixtures are not shipped screen content.
+
+The screenshot review follows the skill's seven app-screen questions:
+
+1. The note title and writing area establish the main task; the study panel names the same saved note.
+2. Desktop panes share the full frame. On phone, the editor and study tools stack with matching gutters. The writing area retains room for editing rather than stretching unrelated cards to match heights.
+3. Geist is visibly loaded. Stone and charcoal carry the interface; status colours remain semantic.
+4. The library count comes from the same arrays as the rows. Quiz scores count selected correct answers against the displayed questions.
+5. Empty libraries explain the next action. Counts include their nouns and handle singular values.
+6. There are no charts or legends requiring invented data. Labels and fields remain readable without collisions at the inspected widths.
+7. Phone navigation folds away, and the Study tools link gives a direct route to the panel below the editor. Long notes can scroll inside the source editor.
+
+The main remaining design limitation is information density on a narrow phone: studying and writing occupy separate vertical sections. The shortcut keeps both reachable without introducing another stateful mobile layout.
+
+### Local acceptance evidence
+
+- **UI-1/UI-7:** note creation, editing, search, preview, save and reopening are covered by frontend tests. Local HTTP checks through the Vite proxy verified authenticated save/retrieval and cross-user isolation.
+- **UI-2:** chat history, New conversation, bounded requests, malformed output, timeout and provider failures are covered with fake provider responses. A browser check exercised sample chat and reset. A real Gemini round trip is still required.
+- **UI-3:** draft generation, save, reopen and scoring are covered by tests; browser checks exercised the demo flow. Local HTTP checks stored and retrieved a validated quiz snapshot.
+- **BE-1:** 28 Django tests pass against PostgreSQL, with clean system and migration checks. Notes and quizzes survived a backend restart; the temporary smoke-test accounts and records were then removed.
+- **Frontend checks:** 38 tests plus the environment-bootstrap test pass; TypeScript and the production build pass. Health tests verify one startup request, no recurring timer, and manual retry.
+
+This evidence supports review of the increment. It does not establish cloud retrieval, a successful real-provider call, or completion of the team's Definition of Done. Keep the workbook statuses unchanged until the team reviews those remaining criteria. This branch is stacked on frontend PR #3 so the reviewer sees only this increment; retarget it to `develop` after that dependency is merged.
 
 ## Verification and deployment
 

@@ -25,6 +25,36 @@ export const DEMO_STORAGE_KEY = 'cp317.study.demo.v1'
 const API_TIMEOUT_MS = 15_000
 const apiBase = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
 
+class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message) }
+}
+
+export type SessionUser = { id: string; username: string }
+
+function sessionUser(body: unknown): SessionUser {
+  if (!record(body) || !record(body.user) || !nonempty(body.user.id) || !nonempty(body.user.username)) {
+    throw new Error('The API returned an unexpected session response.')
+  }
+  return { id: body.user.id, username: body.user.username }
+}
+
+export async function getSession(): Promise<SessionUser | null> {
+  try { return sessionUser(await request('/auth/me/')) }
+  catch (error) {
+    if (error instanceof ApiError && error.status === 403) return null
+    throw error
+  }
+}
+
+export async function signIn(username: string, password: string): Promise<SessionUser> {
+  await request('/auth/csrf/')
+  return sessionUser(await request('/auth/login/', 'POST', { username, password }))
+}
+
+export async function signOut(): Promise<void> {
+  await request('/auth/logout/', 'POST', {})
+}
+
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -79,6 +109,18 @@ function csrfToken() {
   return cookie ? decodeURIComponent(cookie.slice('csrftoken='.length)) : ''
 }
 
+// DRF nests field errors. Keep the first useful correction visible, including
+// the instruction to start a new conversation when its history limit is reached.
+function firstValidationError(value: unknown, depth = 0): string | undefined {
+  if (typeof value === 'string') return value.slice(0, 500)
+  if (depth >= 4) return undefined
+  const children = Array.isArray(value) ? value : record(value) ? Object.values(value) : []
+  for (const child of children) {
+    const message = firstValidationError(child, depth + 1)
+    if (message) return message
+  }
+}
+
 async function request(path: string, method = 'GET', body?: unknown): Promise<unknown> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS)
@@ -94,13 +136,18 @@ async function request(path: string, method = 'GET', body?: unknown): Promise<un
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
     if (!response.ok) {
+      const body: unknown = await response.json().catch(() => null)
+      if (record(body) && nonempty(body.detail) && body.detail.length <= 1000) {
+        const correction = response.status === 400 ? firstValidationError(body.errors) : undefined
+        throw new ApiError(response.status, `${body.detail}${correction ? ` ${correction}` : ''} (${response.status})`)
+      }
       if (response.status === 401 || response.status === 403) {
-        throw new Error('Access denied. Sign in to the backend and check session, ownership, and CSRF settings.')
+        throw new ApiError(response.status, 'Access denied. Sign in to the backend and check session, ownership, and CSRF settings.')
       }
       if (response.status === 404) {
         throw new Error('The API route or item was not found (404). Check the frontend API contract.')
       }
-      throw new Error(`The request failed (${response.status}). Your changes have not been confirmed; please retry.`)
+      throw new ApiError(response.status, `The request failed (${response.status}). Your changes have not been confirmed; refresh the library before repeating a save.`)
     }
     try {
       return await response.json()
@@ -108,7 +155,7 @@ async function request(path: string, method = 'GET', body?: unknown): Promise<un
       throw new Error('The API did not return JSON. Check the API URL and proxy configuration.')
     }
   } catch (error) {
-    if (controller.signal.aborted) throw new Error('The request timed out. Please try again.')
+    if (controller.signal.aborted) throw new Error('The request timed out. Refresh the library before repeating a save; it may already have succeeded.')
     if (error instanceof TypeError) throw new Error('Cannot reach the API. Check that the backend is running, then retry.')
     throw error
   } finally {
@@ -234,7 +281,7 @@ export function createStudyClient(mode: Mode): StudyClient {
         questions: [
           {
             id: 'sample-excerpt', prompt: `Which excerpt appears in “${note.title}”?`,
-            options: [excerpt, 'This is a placeholder distractor for the sample quiz.', 'This is another placeholder distractor.'],
+            options: [excerpt, 'Keep every response in plain text.', 'Every request must create a new resource.'],
             answer_index: 0,
             explanation: 'This sample question uses a line from your note. API mode replaces sample questions with backend-generated study questions.',
           },
