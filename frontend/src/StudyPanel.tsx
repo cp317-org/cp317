@@ -5,12 +5,19 @@ import { QuizView } from './QuizView'
 
 type Props = { client: StudyClient; note: Note | undefined; ready: boolean; mode: Mode; hidden: boolean; onSaveQuiz: (draft: QuizDraft) => Promise<Quiz> }
 const messageOf = (error: unknown) => error instanceof Error ? error.message : 'Please try again.'
+const elapsedLabel = (ms: number) => {
+  const seconds = Math.floor(ms / 1000)
+  const minutes = Math.floor(seconds / 60)
+  const rest = seconds % 60
+  return minutes > 0 ? `${minutes}m ${String(rest).padStart(2, '0')}s` : `${seconds}s`
+}
 
 export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz }: Props) {
   const [tab, setTab] = useState<'chat' | 'quiz'>('chat')
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [prompt, setPrompt] = useState('')
   const [pendingPrompt, setPendingPrompt] = useState('')
+  const [elapsedMs, setElapsedMs] = useState(0)
   const [chatError, setChatError] = useState('')
   const [quiz, setQuiz] = useState<QuizDraft | null>(null)
   const [quizVersion, setQuizVersion] = useState(0)
@@ -20,6 +27,15 @@ export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz }: Pr
   const [quizError, setQuizError] = useState('')
   const active = useRef(true)
   useEffect(() => { active.current = true; return () => { active.current = false } }, [])
+
+  // No request timeout: keep a visible elapsed counter so a slow reply is clearly still in progress.
+  useEffect(() => {
+    if (!pendingPrompt) { setElapsedMs(0); return }
+    const startedAt = Date.now()
+    setElapsedMs(0)
+    const timer = window.setInterval(() => setElapsedMs(Date.now() - startedAt), 1000)
+    return () => window.clearInterval(timer)
+  }, [pendingPrompt])
 
   async function send(text = prompt) {
     if (!note || !ready || pendingPrompt || !text.trim()) return
@@ -69,7 +85,7 @@ export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz }: Pr
         <div className="chat-log" aria-live="polite" aria-busy={Boolean(pendingPrompt)}>
           {messages.length === 0 && !pendingPrompt && <div className="empty-state chat-empty"><h3>A second look.</h3><p>Find the gaps, unpack an idea, or work through an example.</p></div>}
           {messages.map((message, index) => <div className={`chat-message ${message.role}`} key={index}><span className="message-label">{message.role === 'user' ? 'You' : mode === 'demo' ? 'Sample reply' : 'Study companion'}</span><div className="markdown-preview"><Markdown>{message.content}</Markdown></div></div>)}
-          {pendingPrompt && <><div className="chat-message user"><span className="message-label">You</span><p>{pendingPrompt}</p></div><p className="loading-state" role="status">Preparing a response…</p></>}
+          {pendingPrompt && <><div className="chat-message user"><span className="message-label">You</span><p>{pendingPrompt}</p></div><p className="loading-state"><span role="status">Preparing a response…</span><span aria-hidden="true"> {elapsedLabel(elapsedMs)}</span></p></>}
         </div>
         {messages.length === 0 && <div className="prompt-suggestions">{['Explain this note', 'Find knowledge gaps', 'Give me an example'].map(text => <button type="button" key={text} disabled={!ready || Boolean(pendingPrompt)} onClick={() => void send(text)}>{text}<span aria-hidden="true">↗</span></button>)}</div>}
         {chatError && <div className="error" role="alert">{chatError} Your prompt is kept below; send it again to retry.</div>}

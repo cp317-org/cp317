@@ -46,15 +46,15 @@ export function ApiSession({ onDemo, children }: Props) {
     <p>Open your notes and saved quizzes with your team account.</p>
     {checking ? <p role="status">Restoring your session…</p> : <form onSubmit={event => { event.preventDefault(); if (!busy) void login() }}>
       <label htmlFor="username">Username</label>
-      <input id="username" autoComplete="username" maxLength={150} required value={username} disabled={busy} onChange={event => setUsername(event.target.value)} />
+      <input id="username" autoComplete="username" maxLength={150} required value={username} onChange={event => setUsername(event.target.value)} />
       <label htmlFor="password">Password</label>
-      <input id="password" type="password" autoComplete="current-password" required value={password} disabled={busy} onChange={event => setPassword(event.target.value)} />
+      <input id="password" type="password" autoComplete="current-password" required value={password} onChange={event => setPassword(event.target.value)} />
       <button className="button primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
     </form>}
     {error && <p className="error" role="alert">{error}</p>}
     <div className="header-actions">
-      <button className="button quiet" disabled={busy || checking} onClick={() => setAttempt(value => value + 1)}>Retry session</button>
-      <button className="button secondary" disabled={busy} onClick={onDemo}>Back to browser demo</button>
+      <button className="button quiet" onClick={() => setAttempt(value => value + 1)}>Retry session</button>
+      <button className="button secondary" onClick={onDemo}>Back to browser demo</button>
     </div>
     <p className="session-help">Need an account? Ask your team administrator.</p>
   </main></div>

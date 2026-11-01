@@ -1,6 +1,5 @@
 """Callable AI operations; no HTTP requests or database writes at import time."""
 
-import asyncio
 import json
 import logging
 import time
@@ -53,35 +52,32 @@ class AIError(Exception):
 
 @async_to_sync
 async def _generate(contents, *, quiz=False):
-    """Bound the entire provider call, including SDK retries and connection setup."""
+    """Call the AI provider and return its text; request timeouts are enforced upstream."""
     if not settings.GEMINI_API_KEY or not settings.GEMINI_MODEL:
         raise AIError("AI is not configured. Notes and saved quizzes are still available.", "unavailable")
     started = time.monotonic()
     request_id = uuid.uuid4().hex
     outcome = "failed"
     try:
-        async with asyncio.timeout(10):
-            async with genai.Client(
-                api_key=settings.GEMINI_API_KEY,
-                http_options=types.HttpOptions(
-                    timeout=10_000, retry_options=types.HttpRetryOptions(attempts=1),
+        async with genai.Client(
+            api_key=settings.GEMINI_API_KEY,
+            http_options=types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1)),
+        ).aio as client:
+            response = await client.models.generate_content(
+                model=settings.GEMINI_MODEL,
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    system_instruction=STUDY_INSTRUCTION,
+                    max_output_tokens=4096,
+                    **({"response_mime_type": "application/json", "response_json_schema": QUIZ_SCHEMA} if quiz else {}),
                 ),
-            ).aio as client:
-                response = await client.models.generate_content(
-                    model=settings.GEMINI_MODEL,
-                    contents=contents,
-                    config=types.GenerateContentConfig(
-                        system_instruction=STUDY_INSTRUCTION,
-                        max_output_tokens=4096,
-                        **({"response_mime_type": "application/json", "response_json_schema": QUIZ_SCHEMA} if quiz else {}),
-                    ),
-                )
+            )
         text = response.text
         if not isinstance(text, str) or not text.strip() or len(text.encode("utf-8")) > 65_536:
             raise AIError()
         outcome = "ok"
         return text
-    except (httpx.TimeoutException, TimeoutError) as exc:
+    except httpx.TimeoutException as exc:
         raise AIError("AI took too long. Please try again.", "timeout") from exc
     except errors.APIError as exc:
         if exc.code == 504:

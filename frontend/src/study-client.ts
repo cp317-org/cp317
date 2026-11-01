@@ -22,7 +22,6 @@ export interface StudyClient {
 }
 
 export const DEMO_STORAGE_KEY = 'cp317.study.demo.v1'
-const API_TIMEOUT_MS = 15_000
 const apiBase = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
 
 class ApiError extends Error {
@@ -122,8 +121,6 @@ function firstValidationError(value: unknown, depth = 0): string | undefined {
 }
 
 async function request(path: string, method = 'GET', body?: unknown): Promise<unknown> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS)
   try {
     const headers: Record<string, string> = { Accept: 'application/json' }
     if (body !== undefined) {
@@ -132,7 +129,7 @@ async function request(path: string, method = 'GET', body?: unknown): Promise<un
       if (csrf) headers['X-CSRFToken'] = csrf
     }
     const response = await fetch(`${apiBase}${path}`, {
-      method, headers, credentials: 'include', signal: controller.signal,
+      method, headers, credentials: 'include',
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
     if (!response.ok) {
@@ -155,11 +152,8 @@ async function request(path: string, method = 'GET', body?: unknown): Promise<un
       throw new Error('The API did not return JSON. Check the API URL and proxy configuration.')
     }
   } catch (error) {
-    if (controller.signal.aborted) throw new Error('The request timed out. Refresh the library before repeating a save; it may already have succeeded.')
     if (error instanceof TypeError) throw new Error('Cannot reach the API. Check that the backend is running, then retry.')
     throw error
-  } finally {
-    clearTimeout(timer)
   }
 }
 

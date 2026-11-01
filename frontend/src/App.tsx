@@ -44,6 +44,15 @@ function Workspace({ mode, onModeChange, username, onSignOut }: { mode: Mode; on
     : draft.title !== '' || draft.content !== ''
   const activeQuiz = quizzes.find(quiz => quiz.id === selectedQuiz)
 
+  // Hard safety net: if saveNote/logout ever leaves `saving` true (hung request,
+  // missed abort, throttled tab), force it back to false after 15s so the UI
+  // can never be permanently locked out.
+  useEffect(() => {
+    if (!saving) return
+    const timer = setTimeout(() => setSaving(false), 15_000)
+    return () => clearTimeout(timer)
+  }, [saving])
+
   useEffect(() => {
     let active = true
     setNotesLoading(true)
@@ -140,9 +149,9 @@ function Workspace({ mode, onModeChange, username, onSignOut }: { mode: Mode; on
         <div className="header-actions">
           <button className="button secondary library-toggle" aria-controls="note-library" aria-expanded={libraryOpen} onClick={() => setLibraryOpen(value => !value)}>Library</button>
           {mode === 'api' && <HealthStatus />}
-          {onSignOut && <><span className="text-muted">{username}</span><button className="button quiet" disabled={saving} onClick={() => void logout()}>Sign out</button></>}
+          {onSignOut && <><span className="text-muted">{username}</span><button className="button quiet" onClick={() => void logout()}>Sign out</button></>}
           <label className="mode-control">Data source
-            <select value={mode} disabled={saving} onChange={event => {
+            <select value={mode} onChange={event => {
               if (canLeave()) onModeChange(event.target.value as Mode)
             }}>
               <option value="demo">Browser demo</option>
