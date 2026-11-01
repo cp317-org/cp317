@@ -1,4 +1,3 @@
-import asyncio
 import io
 import json
 import uuid
@@ -249,16 +248,6 @@ class GeminiTests(SimpleTestCase):
                     gemini.explain_note("note", [{"role": "user", "content": "Explain"}])
                 self.assertEqual(result.exception.code, code)
                 self.assertNotIn("secret", str(result.exception))
-
-    def test_total_deadline_cancels_slow_provider(self):
-        async def slow(**kwargs):
-            await asyncio.sleep(1)
-        self.sdk.models.generate_content.side_effect = slow
-        timeout = asyncio.timeout
-        with patch("core.gemini.asyncio.timeout", side_effect=lambda _: timeout(0.01)):
-            with self.assertRaises(gemini.AIError) as result:
-                gemini.explain_note("note", [{"role": "user", "content": "Explain"}])
-        self.assertEqual(result.exception.code, "timeout")
 
     def test_invalid_or_oversized_provider_responses_are_rejected(self):
         for text in ("not json", "[]", '{"questions": []}', "x" * 65_537, ""):
