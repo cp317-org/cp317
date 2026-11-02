@@ -2,7 +2,7 @@
 
 CP317 web application for Markdown notes, AI note enhancement, quizzes, and later community and video features.
 
-This project uses React, Vite, and TypeScript for the frontend; Django 5.2 and Django REST Framework for the backend; and PostgreSQL for data. The Sprint 1 frontend supports Markdown notes, a searchable library, AI conversation, and saved practice quizzes. The backend provides session authentication, owned Markdown notes, saved quizzes, and callable Gemini chat/quiz services. AI requires server-side configuration; local database persistence is implemented, while cloud deployment remains separate work.
+This project uses React, Vite, and TypeScript for the frontend; Django 5.2 and Django REST Framework for the backend; and PostgreSQL for data. The Sprint 1 frontend supports Markdown notes, a searchable library, AI conversation, and saved practice quizzes. The backend provides session authentication, owned Markdown notes, saved quizzes, and callable Gemini chat/quiz services. The core application is [deployed on AWS](https://production.d3j5now5dnu5kv.amplifyapp.com); live Gemini features remain deferred until the backend key and model are supplied.
 
 ## Try the frontend MVP
 
@@ -15,7 +15,7 @@ Open http://localhost:5173. **Browser demo** works without Docker: create/edit/s
 
 The [documentation folder](documentation/README.md) contains the team guides and a downloadable [plain-text file tree](documentation/file-tree.txt).
 
-Backend developers: start with [the backend structure and request trees](documentation/backend-plan.md#file-tree-and-responsibility-boundaries) and the surrounding schema/API documentation. Use [the frontend API contract](documentation/frontend-api.md) for exact integration shapes and behavior. Run the full stack below when testing Django integration. Controlled real-Gemini verification and cloud deployment remain outstanding.
+Backend developers: start with [the backend structure and request trees](documentation/backend-plan.md#file-tree-and-responsibility-boundaries) and the surrounding schema/API documentation. Use [the frontend API contract](documentation/frontend-api.md) for exact integration shapes and behavior. Run the full stack below when testing Django integration. See the [production runbook](documentation/deployment.md) for deployment evidence and the remaining real-Gemini verification.
 
 The frontend adds `react-markdown` to render Markdown safely without injecting HTML. It installs through the existing npm workspace, requires no extra service or provider key, and is bundled into the static build. Raw HTML and remote images are disabled.
 

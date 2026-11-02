@@ -1,6 +1,6 @@
 # Production deployment and Gemini runbook
 
-Updated November 1, 2026. The core application is live: the Amplify build succeeded, and signed-in note/quiz storage and authentication checks passed through the deployed route. Gemini activation is explicitly deferred until the teammate supplies its key and model. Recovery and reboot checks still awaiting confirmation are identified below.
+Updated November 1, 2026 in Toronto (November 2 UTC). The core application is live: signed-in note/quiz storage and authentication checks passed through Amplify, including after a full server reboot. Backup restoration and a compatible application release switch also passed. Gemini activation is explicitly deferred until the teammate supplies its key and model.
 
 ## Deployment inventory
 
@@ -14,14 +14,15 @@ Updated November 1, 2026. The core application is live: the Amplify build succee
 | Amplify app | `d3j5now5dnu5kv` |
 | Amplify Git branch / display name | `codex/cp317-production` / `production` |
 | Frontend URL | [Production Studyspace](https://production.d3j5now5dnu5kv.amplifyapp.com) |
-| Verified initial release | `d2f01a1`; Amplify build `1` succeeded |
+| Backend application release | `678c1f1`; the same application code was verified in Amplify build `2` |
 | Server releases | `/srv/cp317/releases/<shortsha>`; never edit an existing release directory |
-| Active release pointer | `/srv/cp317/current` → `/srv/cp317/releases/d2f01a1` |
+| Active release pointer | `/srv/cp317/current` → `/srv/cp317/releases/678c1f1` |
 | Server command wrapper | `/usr/local/bin/cp317`; resolves the active release and sets its image tag |
 | Runtime secrets | `/etc/cp317/production.env`, mode `0600`, outside Git |
 | Database backups | `/var/backups/cp317`, directory mode `0700`, dump files mode `0600` |
 | Scheduled database dumps | Daily at `03:15 UTC`; 14-day retention |
 | Lightsail automatic snapshots | Enabled at `07:00 UTC`; seven daily snapshots retained |
+| Initial manual snapshot | `cp317-production-initial-20261102`, `available`, 60 GB |
 
 The backend currently depends on the third-party `sslip.io` DNS service. Replace it with a team-owned domain when available; update DNS, `BACKEND_HOST`, Django's allowed hosts, and the Amplify rewrite together. Keep the old route available until the new HTTPS route passes the signed-in checks.
 
@@ -153,13 +154,15 @@ Record each result, its timestamp, and the frontend/backend commits:
 - Run the backup restore check, and demonstrate an application rollback with a compatible schema.
 - Complete real Gemini checks only after its key and model are configured.
 
-### Initial live evidence
+### Deployment evidence
 
-The deployment operator confirmed the following against release `d2f01a1`:
+Initial acceptance passed on `d2f01a1`; the active maintenance release is `678c1f1`. The deployment operator confirmed:
 
 | Check | Result |
 | --- | --- |
-| Amplify build `1` | `SUCCEED`; production frontend loads |
+| Amplify releases | Builds `1` (`d2f01a1`) and `2` (`678c1f1`) both `SUCCEED` |
+| GitHub CI | [Run 41382899841](https://github.com/cp317-org/cp317/actions/runs/41382899841): frontend, backend, and Compose checks all succeeded |
+| Review handoff | [Draft PR #12](https://github.com/cp317-org/cp317/pull/12) opened |
 | Direct and Amplify-proxied API health | HTTPS `200`, database `ok` |
 | Login/logout, CSRF-cookie rotation, forged-CSRF rejection | Passed through the public frontend route |
 | Note creation/editing and saved-quiz storage | Passed; two-user ownership isolation also passed |
@@ -169,9 +172,11 @@ The deployment operator confirmed the following against release `d2f01a1`:
 | Scheduled backup runner | Manual run succeeded at `03:14:04 UTC`; actual cron run started `03:15:01` and completed `03:15:02 UTC` on November 2, 2026 (November 1 in Toronto) |
 | Live database restore-check | Passed: users/notes/quizzes = `3/1/1`; scratch database removed |
 | Runtime environment and backup permissions | Both verified as mode `0600` |
-| Full reboot persistence, manual snapshot, application rollback | Awaiting confirmation |
+| Manual snapshot | `cp317-production-initial-20261102` is `available`, 60 GB |
+| Compatible application release switch | Switched `678c1f1` → `d2f01a1`, verified the original note and quiz while signed in, then returned to healthy `678c1f1` |
+| Full-server reboot persistence | Lightsail reboot succeeded; server booted November 2, 2026 at `03:26:02 UTC`, with Docker and cron active and release `678c1f1` selected. Proxied HTTPS health recovered; subsequent login, secure-cookie, and original note/quiz persistence checks passed. |
 
-The API acceptance script ran with real AI calls disabled (`AI=0`). Saved-quiz verification used a valid fixture, not a live Gemini response. The operator's local script at `/private/tmp/cp317_e2e.py` is test-session evidence, not a committed repository test or durable audit artifact.
+Real AI calls were disabled during API acceptance (`AI=0`); saved-quiz verification used a valid fixture. The release-switch check used maintenance releases with the same application code and compatible schema. It does not demonstrate reversal of a database migration or recovery of a replacement instance from a snapshot.
 
 ## Database backups and restore verification
 
@@ -208,7 +213,7 @@ The release procedure must preserve database and certificate volumes. Do not use
 
 ## Application rollback
 
-Before deployment, record the previous release directory, image tag, and database backup. If the new schema is still compatible with the previous application, return to that release directory and use its `CP317_RELEASE` value with `docker compose ... up -d --no-build --wait`; check health and sign-in before moving `/srv/cp317/current` back. Coordinate the frontend rollback to a compatible successful build or reviewed revert.
+Before deployment, record the previous release directory, image tag, and database backup. If the new schema is still compatible with the previous application, return to that release directory and use its `CP317_RELEASE` value with `docker compose ... up -d --no-build --wait`; check health and sign-in before moving `/srv/cp317/current` back. Coordinate the frontend rollback to a compatible successful build or reviewed revert. The initial `678c1f1` → `d2f01a1` → `678c1f1` server switch was tested with persisted note/quiz verification; both releases used the same application code and compatible schema.
 
 Changing an image does not reverse a database migration. If compatibility is uncertain, stop and prepare a recovery plan using the backup and migration history; do not improvise a production restore or erase the volume. A restoration may discard writes made after its backup. Automatic rollback is not implemented.
 
