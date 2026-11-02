@@ -13,8 +13,8 @@ const errorMessage = (error: unknown) => error instanceof Error ? error.message 
 const noteDate = (date: string) => new Date(date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 
 export default function App() {
-  const [mode, setMode] = useState<Mode>('demo')
-  if (mode === 'api') return <ApiSession onDemo={() => setMode('demo')}>
+  const [mode, setMode] = useState<Mode>(import.meta.env.DEV ? 'demo' : 'api')
+  if (mode === 'api') return <ApiSession onDemo={import.meta.env.DEV ? () => setMode('demo') : undefined}>
     {(user, logout) => <Workspace key={user.id} mode="api" onModeChange={setMode} username={user.username} onSignOut={logout} />}
   </ApiSession>
   return <Workspace key={mode} mode={mode} onModeChange={setMode} />
@@ -112,7 +112,7 @@ function Workspace({ mode, onModeChange, username, onSignOut }: { mode: Mode; on
       const note = await client.saveNote({ ...draft, title: draft.title.trim() })
       setNotes(current => [note, ...current.filter(item => item.id !== note.id)])
       setDraft(note)
-      setSaveStatus(mode === 'demo' ? 'Saved in this browser.' : 'Saved to the API.')
+      setSaveStatus(mode === 'demo' ? 'Saved in this browser.' : 'Saved to your account.')
     } catch (error) { setSaveError(errorMessage(error)) }
     finally { setSaving(false) }
   }
@@ -149,15 +149,15 @@ function Workspace({ mode, onModeChange, username, onSignOut }: { mode: Mode; on
         <div className="header-actions">
           <button className="button secondary library-toggle" aria-controls="note-library" aria-expanded={libraryOpen} onClick={() => setLibraryOpen(value => !value)}>Library</button>
           {mode === 'api' && <HealthStatus />}
-          {onSignOut && <><span className="text-muted">{username}</span><button className="button quiet" onClick={() => void logout()}>Sign out</button></>}
-          <label className="mode-control">Data source
+          {onSignOut && <div className="account-controls"><span className="text-muted" title={username}>{username}</span><button className="button quiet" onClick={() => void logout()}>Sign out</button></div>}
+          {import.meta.env.DEV && <label className="mode-control">Data source
             <select value={mode} onChange={event => {
               if (canLeave()) onModeChange(event.target.value as Mode)
             }}>
               <option value="demo">Browser demo</option>
-              <option value="api">Backend API</option>
+              <option value="api">Account workspace</option>
             </select>
-          </label>
+          </label>}
         </div>
       </header>
       <div className="mode-banner">
@@ -200,7 +200,7 @@ function Workspace({ mode, onModeChange, username, onSignOut }: { mode: Mode; on
           {!(view === 'notes' ? notesLoading || notesError : quizzesLoading || quizzesError) && (view === 'notes' ? filteredNotes : filteredQuizzes).length === 0 && <p className="empty-state">
             {term ? 'No matches. Try a different search.' : view === 'notes' ? 'Your first note starts here.' : 'Generate a quiz from a note, then save it here.'}
           </p>}
-          <div className="library-footer"><span className="status-dot" aria-hidden="true" />{mode === 'demo' ? 'Stored on this device' : 'Backend API mode'}</div>
+          <div className="library-footer"><span className="status-dot" aria-hidden="true" />{mode === 'demo' ? 'Stored on this device' : 'Your private library'}</div>
         </aside>
 
         <main id="main" className="editor-panel" tabIndex={-1}>

@@ -4,7 +4,7 @@ import { getSession, signIn, signOut } from './study-client'
 import type { SessionUser } from './study-client'
 import { Brand } from './Brand'
 
-type Props = { onDemo: () => void; children: (user: SessionUser, logout: () => Promise<void>) => ReactNode }
+type Props = { onDemo?: () => void; children: (user: SessionUser, logout: () => Promise<void>) => ReactNode }
 
 /** Session state stays outside the workspace so signing out clears private UI state. */
 export function ApiSession({ onDemo, children }: Props) {
@@ -43,7 +43,7 @@ export function ApiSession({ onDemo, children }: Props) {
   if (user) return children(user, logout)
   return <div className="session-page"><header className="app-header"><Brand /></header><main id="main" className="session-panel">
     <h1>Sign in</h1>
-    <p>Open your notes and saved quizzes with your team account.</p>
+    <p>Your notes and practice quizzes, ready when you are.</p>
     {checking ? <p role="status">Restoring your session…</p> : <form onSubmit={event => { event.preventDefault(); if (!busy) void login() }}>
       <label htmlFor="username">Username</label>
       <input id="username" autoComplete="username" maxLength={150} required value={username} onChange={event => setUsername(event.target.value)} />
@@ -52,10 +52,10 @@ export function ApiSession({ onDemo, children }: Props) {
       <button className="button primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
     </form>}
     {error && <p className="error" role="alert">{error}</p>}
-    <div className="header-actions">
-      <button className="button quiet" onClick={() => setAttempt(value => value + 1)}>Retry session</button>
-      <button className="button secondary" onClick={onDemo}>Back to browser demo</button>
-    </div>
-    <p className="session-help">Need an account? Ask your team administrator.</p>
+    {(error || onDemo) && <div className="header-actions">
+      {error && <button className="button quiet" disabled={busy || checking} onClick={() => setAttempt(value => value + 1)}>Retry connection</button>}
+      {onDemo && <button className="button secondary" onClick={onDemo}>Back to browser demo</button>}
+    </div>}
+    <p className="session-help">Need an account? Contact your administrator.</p>
   </main></div>
 }

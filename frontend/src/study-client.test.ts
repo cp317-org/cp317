@@ -166,6 +166,6 @@ describe('API mode', () => {
 
   it('explains an HTML fallback response instead of treating it as a note library', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>Frontend fallback</html>')))
-    await expect(createStudyClient('api').listNotes()).rejects.toThrow('did not return JSON')
+    await expect(createStudyClient('api').listNotes()).rejects.toThrow('temporarily unavailable')
   })
 })

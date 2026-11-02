@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+exec >> /var/log/cp317-backup.log 2>&1
+trap 'status=$?; if (( status != 0 )); then printf "%s Backup FAILED (exit %s)\n" "$(date -u +%FT%TZ)" "$status"; fi; exit "$status"' EXIT
+
+printf '%s Backup started\n' "$(date -u +%FT%TZ)"
+/usr/local/bin/cp317 backup
+
+# Prune only completed dumps created by production.sh, after a successful backup.
+find /var/backups/cp317 -regextype posix-extended -mindepth 1 -maxdepth 1 \
+    -type f -regex '.*/cp317-[0-9]{8}T[0-9]{6}Z-[0-9]+\.dump' \
+    -mmin +20160 -print -delete
+printf '%s Backup completed; 14-day retention applied\n' "$(date -u +%FT%TZ)"

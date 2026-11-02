@@ -103,6 +103,7 @@ export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz }: Pr
           <QuizView key={quizVersion} quiz={quiz} />
         </>}
       </>}
+      <p className="panel-hint ai-disclaimer">AI can make mistakes. Check answers against your course materials.</p>
     </div>
   </aside>
 }
