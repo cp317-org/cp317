@@ -72,18 +72,20 @@ Authentication has no story or sprint assignment in the current workbook. Decide
 
 Apply the [Definition of Done](../CONTRIBUTING.md#testing-and-definition-of-done) throughout the sprint. Do not wait until the final day to integrate branches or test the full user journey.
 
-## Readiness check — November 1, 2026
+## Readiness and deployment evidence — November 1, 2026
 
-Current GitHub `develop` is `030c584`. Its [frontend, backend, and Compose CI checks passed](https://github.com/cp317-org/cp317/actions/runs/41348571209). Today's teammate changes extend AI wait behavior, show elapsed time, adjust tests, and refine the study prompt. The automatic default-admin startup change is removed in the local deployment-preparation branch; existing seeded accounts still need a password reset. `main` and `aws-deployment-test` remain on the older scaffold (`3d21e04`).
+The production checks completed on November 1 in Toronto (November 2 UTC). The initial application release was `d2f01a1`, followed by maintenance release `678c1f1`. The [production runbook](deployment.md#deployment-evidence) records successful Amplify builds, HTTPS/session/CSRF checks, owned note and saved-quiz persistence, two-user isolation, a live backup restore-check, a compatible release switch, and persistence after a full server reboot. The release-switch test used the same application code and compatible schema; it was not a database-migration rollback.
 
-| Story | Implemented | Evidence still needed to close |
+The deployment changes were submitted for integration through [PR #12](https://github.com/cp317-org/cp317/pull/12). This readiness record does not assert that the PR has merged or that later review changes have passed CI. The earlier `develop` baseline was `030c584`, with [its recorded CI run](https://github.com/cp317-org/cp317/actions/runs/41348571209). The deployed frontend opens at sign-in and hides browser-demo controls. Startup no longer seeds a default administrator; existing legacy seeded accounts still need their passwords reset.
+
+| Story | Implemented and verified | Remaining acceptance work |
 | --- | --- | --- |
-| [UI-1 / #4](https://github.com/cp317-org/cp317/issues/4) | Markdown create/edit/save/preview/reopen and safe rendering | Team acceptance results/screenshots and remaining checklist items |
-| [UI-7 / #5](https://github.com/cp317-org/cp317/issues/5) | Searchable library and owned note storage | Retrieval from the deployed cloud environment |
-| [UI-2 / #6](https://github.com/cp317-org/cp317/issues/6) | Chat, follow-ups, loading/error states, fake-provider tests | Real Gemini key/model, relevance check and follow-up; verify prompt-spacing fix #11 and inaccuracies reminder |
-| [UI-3 / #7](https://github.com/cp317-org/cp317/issues/7) | Quiz generation flow, scoring, save/reopen and ownership | Real generated questions/answers and deployed save/reopen acceptance |
-| [BE-1 / #8](https://github.com/cp317-org/cp317/issues/8) | PostgreSQL models/migrations, session/CSRF and ownership checks | Deployed persistence, backup/restore and rollback |
+| [UI-1 / #4](https://github.com/cp317-org/cp317/issues/4) | Markdown create/edit/save/preview/reopen; deployed note editing and persistence | Team acceptance results/screenshots and remaining story checklist items |
+| [UI-7 / #5](https://github.com/cp317-org/cp317/issues/5) | Searchable owned library; deployed retrieval and persistence after reboot | Team review of the library criteria and evidence |
+| [UI-2 / #6](https://github.com/cp317-org/cp317/issues/6) | Chat/follow-up interface, elapsed-time/error states, fake-provider tests, prompt-spacing correction and AI accuracy reminder | Teammate's Gemini key/model, real explanation and follow-up, and answer-quality review |
+| [UI-3 / #7](https://github.com/cp317-org/cp317/issues/7) | Quiz generation interface; deployed fixture quiz saving, reopening, scoring, and ownership | Real generated questions/answers and team acceptance; fixture checks do not prove Gemini generation |
+| [BE-1 / #8](https://github.com/cp317-org/cp317/issues/8) | PostgreSQL, session/CSRF and ownership checks; deployed persistence, backup restoration, compatible release switch and reboot recovery | Team sign-off against the story checklist and any additional recovery criteria |
 
-Prior local HTTP and restart-persistence evidence is recorded in [the backend implementation notes](backend-plan.md#local-acceptance-evidence). It does not establish cloud deployment or a real Gemini round trip. The five story issues remain open and unassigned; agree owners and update the workbook from accepted evidence. PRs #1 and #2 remain open and need review against current `develop`.
+Gemini activation remains explicitly deferred until the teammate supplies both backend values. Notes and saved quizzes work without them; real chat and quiz generation remain unverified. Earlier local evidence is preserved in the [backend implementation notes](backend-plan.md#local-acceptance-evidence), while current cloud evidence belongs in the production runbook.
 
-The local preparation branch adds a production account-first frontend, a prompt-spacing correction, and an [AWS/Gemini handoff](deployment.md). Build configuration and local tests are preparation; deployment and real-provider checks remain outstanding. For [AWS issue #9](https://github.com/cp317-org/cp317/issues/9), the generated frontend folder is `frontend/dist` and the build settings are in the root `amplify.yml`.
+These checks do not automatically close issues or change workbook status. Agree owners and attach accepted evidence to the stories. For [AWS issue #9](https://github.com/cp317-org/cp317/issues/9), Amplify builds `frontend/dist` using the root `amplify.yml`; Lightsail separately runs the Django API and PostgreSQL.

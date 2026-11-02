@@ -14,9 +14,9 @@ Updated November 1, 2026 in Toronto (November 2 UTC). The core application is li
 | Amplify app | `d3j5now5dnu5kv` |
 | Amplify Git branch / display name | `codex/cp317-production` / `production` |
 | Frontend URL | [Production Studyspace](https://production.d3j5now5dnu5kv.amplifyapp.com) |
-| Backend application release | `678c1f1`; the same application code was verified in Amplify build `2` |
+| Initial maintenance release | `678c1f1`; the same application code was verified in Amplify build `2` |
 | Server releases | `/srv/cp317/releases/<shortsha>`; never edit an existing release directory |
-| Active release pointer | `/srv/cp317/current` → `/srv/cp317/releases/678c1f1` |
+| Active release pointer | Resolve `/srv/cp317/current` with `readlink -f /srv/cp317/current`; the target directory name is the active image tag |
 | Server command wrapper | `/usr/local/bin/cp317`; resolves the active release and sets its image tag |
 | Runtime secrets | `/etc/cp317/production.env`, mode `0600`, outside Git |
 | Database backups | `/var/backups/cp317`, directory mode `0700`, dump files mode `0600` |
@@ -49,13 +49,15 @@ Browser → Amplify React frontend
 | Repository | `cp317-org/cp317` |
 | Automatic build branch | `codex/cp317-production` |
 | Monorepo app root | `frontend` |
-| Branch environment | `AMPLIFY_MONOREPO_APP_ROOT=frontend` |
+| Branch environment | `AMPLIFY_MONOREPO_APP_ROOT=frontend`, configured and verified for production and `develop` |
 | Build working directory | Repository root, `buildPath: /` |
 | Node.js / install / build | Node 24 / `npm ci` / `npm run build` |
 | Published output | Contents of `frontend/dist`, files `**/*` |
 | Browser API base | `/api`; leave `VITE_API_BASE_URL` unset |
 
 [`amplify.yml`](../amplify.yml) is the build definition. Generated `dist` files do not belong in Git. The branch environment must match `appRoot`, as described in [AWS's monorepo configuration](https://docs.aws.amazon.com/amplify/latest/userguide/monorepo-configuration.html).
+
+The existing Amplify `develop` branch also builds automatically when commits reach it. Its `AMPLIFY_MONOREPO_APP_ROOT=frontend` setting has been configured and verified for [PR #12](https://github.com/cp317-org/cp317/pull/12). The new build file applies to both branches; configure the same app-root setting for any additional connected branch.
 
 The configured rewrite appears before any SPA fallback:
 
@@ -64,6 +66,8 @@ The configured rewrite appears before any SPA fallback:
 | `/api/<*>` | `https://77-112-174-47.sslip.io/api/<*>` | `200 (Rewrite)` |
 
 The browser keeps using the frontend origin so it can read the CSRF cookie and send session cookies. An unrelated API URL alone does not implement cross-origin authentication. AWS reverse-proxy targets require HTTPS; see the [rewrite reference](https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html). Preserve API errors as JSON, and do not apply positive caching to `/api/*`; AWS documents [zero-second reverse-proxy caching by default](https://docs.aws.amazon.com/amplify/latest/userguide/caching.html).
+
+This rewrite is configured for the Amplify app, so the `develop` frontend also uses the **same production API and database**. It is not an isolated staging environment: signing in there and saving a note changes that account's production data. The deployed `develop` origin is already included in Django's trusted CSRF origins; retain that explicit entry while this connection is intended. Merging frontend changes into `develop` does not deploy a new Lightsail backend.
 
 ## Server configuration
 
@@ -156,7 +160,7 @@ Record each result, its timestamp, and the frontend/backend commits:
 
 ### Deployment evidence
 
-Initial acceptance passed on `d2f01a1`; the active maintenance release is `678c1f1`. The deployment operator confirmed:
+Initial acceptance passed on `d2f01a1`, followed by the initial maintenance release `678c1f1`. The deployment operator confirmed:
 
 | Check | Result |
 | --- | --- |

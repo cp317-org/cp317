@@ -108,7 +108,8 @@ case ${1:-} in
     deploy)
         "${compose[@]}" build backend
         "${compose[@]}" up -d --wait --wait-timeout 120 db
-        if [[ $(db_sql "SELECT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public');") == t ]]; then
+        schema_exists=$(db_sql "SELECT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public');")
+        if [[ $schema_exists == t ]]; then
             backup_database
         fi
         "${compose[@]}" run --rm --no-deps backend python manage.py migrate --noinput

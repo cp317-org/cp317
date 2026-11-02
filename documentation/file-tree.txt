@@ -94,7 +94,8 @@ cp317/
 |   |-- dev.mjs
 |   |-- environment.mjs
 |   |-- environment.test.mjs
-|   `-- production.sh
+|   |-- production.sh
+|   `-- production.test.mjs
 |-- .dockerignore
 |-- .env.example
 |-- .gitignore
@@ -138,6 +139,7 @@ infra/cp317-backup.cron: daily backup schedule for a server using UTC.
 infra/cp317-backup.logrotate: private backup log rotation.
 infra/production.env.example: production variable names; actual secrets stay on the server.
 scripts/production.sh: release, backup, scratch restore verification, and status commands.
+scripts/production.test.mjs: regression checks for the production release command.
 .github/workflows/ci.yml: frontend, backend, and Compose verification.
 
 Update this reference whenever tracked files are added, removed, or moved.
