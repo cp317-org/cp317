@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import type { Note } from './study-client'
 
@@ -7,6 +7,7 @@ const response = (body: unknown, status = 200) => new Response(JSON.stringify(bo
 const apiNote: Note = { id: 'n1', title: 'Backend note', content: '# A saved note', updated_at: '2026-10-28T12:00:00Z' }
 
 beforeEach(() => { window.localStorage.clear() })
+afterEach(() => { vi.unstubAllEnvs() })
 
 async function openDemo() {
   const result = render(<App />)
@@ -99,6 +100,31 @@ describe('notes workspace', () => {
 })
 
 describe('backend integration', () => {
+  it('opens the account workspace in production without demo controls or sample data', async () => {
+    vi.stubEnv('DEV', false)
+    const fetch = vi.fn(async (url: string) => {
+      if (url.endsWith('/auth/me/')) return response({ user: { id: '1', username: 'student' } })
+      if (url.endsWith('/health/')) return response({ status: 'ok', database: 'ok' })
+      return response(url.endsWith('/notes/') ? [apiNote] : [])
+    })
+    vi.stubGlobal('fetch', fetch)
+    render(<App />)
+    await waitFor(() => expect(screen.getByLabelText('Note title')).toHaveValue('Backend note'))
+    expect(screen.queryByRole('combobox', { name: 'Data source' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/browser demo|sample responses/i)).not.toBeInTheDocument()
+    expect(localStorage.length).toBe(0)
+    expect(screen.getByText('AI can make mistakes. Check answers against your course materials.')).toBeInTheDocument()
+  })
+
+  it('requires sign-in in production and offers no browser-demo bypass', async () => {
+    vi.stubEnv('DEV', false)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({}, 403)))
+    render(<App />)
+    await screen.findByRole('button', { name: 'Sign in' })
+    expect(screen.queryByRole('button', { name: /browser demo/i })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Note title')).not.toBeInTheDocument()
+  })
+
   it('keeps a newly saved quiz when an older library response arrives afterward', async () => {
     let resolveLibrary!: (response: Response) => void
     const quiz = { note_id: 'n1', title: 'New practice', questions: [{ id: 'q1', prompt: 'Which one?', options: ['A', 'B'], answer_index: 0, explanation: 'A is correct.' }] }
@@ -136,7 +162,7 @@ describe('backend integration', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('404')
     expect(screen.getByLabelText('Note title')).toHaveValue('')
     expect(screen.queryByRole('button', { name: /Scrum fundamentals/ })).not.toBeInTheDocument()
-    expect(await screen.findByText('API + database online')).toBeInTheDocument()
+    expect(await screen.findByText('Connected')).toBeInTheDocument()
     available = true
     fireEvent.click(screen.getByRole('button', { name: 'Retry library' }))
     await waitFor(() => expect(screen.getByLabelText('Note title')).toHaveValue('Backend note'))
@@ -161,7 +187,7 @@ describe('backend integration', () => {
     expect(screen.getByLabelText('Markdown note')).toHaveValue('Changed content')
     failSave = false
     fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
-    expect(await screen.findByText('Saved to the API.')).toBeInTheDocument()
+    expect(await screen.findByText('Saved to your account.')).toBeInTheDocument()
     expect(fetch).toHaveBeenLastCalledWith('/api/notes/n1/', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ title: 'Backend note', content: 'Changed content' }) }))
   })
 

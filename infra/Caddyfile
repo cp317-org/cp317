@@ -1,0 +1,31 @@
+{
+    servers {
+        trusted_proxies static {$CLOUDFRONT_TRUSTED_PROXIES}
+        trusted_proxies_strict
+    }
+}
+
+{$BACKEND_HOST} {
+    encode zstd gzip
+    header -Server
+
+    @application path /api/* /admin/* /static/*
+    handle @application {
+        request_body {
+            max_size 2MB
+        }
+        reverse_proxy backend:8000 {
+            header_up Host {$BACKEND_HOST}
+            header_up X-Forwarded-Proto https
+            # Trust only the viewer address derived from verified proxy ranges.
+            header_up X-Forwarded-For {client_ip}
+        }
+    }
+    handle {
+        respond "CP317 API" 200
+    }
+    log {
+        output stdout
+        format json
+    }
+}

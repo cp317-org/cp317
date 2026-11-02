@@ -25,7 +25,7 @@ export function HealthStatus() {
     void check.then(value => { if (active) setStatus(value) })
     return () => { active = false }
   }, [attempt])
-  return <div className="connection-status"><span role="status">{status === 'checking' ? 'Checking API…' : status === 'ready' ? 'API + database online' : 'API unavailable'}</span>
-    <button type="button" className="button quiet" disabled={status === 'checking'} onClick={() => setAttempt(value => value + 1)}>{status === 'offline' ? 'Retry connection' : 'Check connection'}</button>
+  return <div className="connection-status"><span role="status">{status === 'checking' ? 'Checking connection…' : status === 'ready' ? 'Connected' : 'Connection unavailable'}</span>
+    <button type="button" className="button quiet" aria-label={status === 'offline' ? 'Retry connection' : 'Check connection'} title={status === 'offline' ? 'Retry connection' : 'Check connection'} disabled={status === 'checking'} onClick={() => setAttempt(value => value + 1)}>{status === 'offline' ? 'Retry connection' : <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M20 7v5h-5M4 17v-5h5" /><path d="M6.2 6.2A8 8 0 0 1 19.5 10M4.5 14a8 8 0 0 0 13.3 3.8" /></svg>}</button>
   </div>
 }

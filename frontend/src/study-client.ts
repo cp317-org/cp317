@@ -32,7 +32,7 @@ export type SessionUser = { id: string; username: string }
 
 function sessionUser(body: unknown): SessionUser {
   if (!record(body) || !record(body.user) || !nonempty(body.user.id) || !nonempty(body.user.username)) {
-    throw new Error('The API returned an unexpected session response.')
+    throw new Error('We could not restore your session. Please sign in again.')
   }
   return { id: body.user.id, username: body.user.username }
 }
@@ -95,7 +95,7 @@ function isQuiz(value: unknown): value is Quiz {
 }
 
 function checked<T>(value: unknown, validate: (value: unknown) => value is T): T {
-  if (!validate(value)) throw new Error('The API returned an unexpected response. Check the frontend API contract.')
+  if (!validate(value)) throw new Error('Received an unexpected response. Refresh your library before trying again.')
   return value
 }
 
@@ -139,20 +139,20 @@ async function request(path: string, method = 'GET', body?: unknown): Promise<un
         throw new ApiError(response.status, `${body.detail}${correction ? ` ${correction}` : ''} (${response.status})`)
       }
       if (response.status === 401 || response.status === 403) {
-        throw new ApiError(response.status, 'Access denied. Sign in to the backend and check session, ownership, and CSRF settings.')
+        throw new ApiError(response.status, 'Access denied. Sign in again and check that this item belongs to your account.')
       }
       if (response.status === 404) {
-        throw new Error('The API route or item was not found (404). Check the frontend API contract.')
+        throw new Error('This item or service could not be found (404). Try refreshing your library.')
       }
       throw new ApiError(response.status, `The request failed (${response.status}). Your changes have not been confirmed; refresh the library before repeating a save.`)
     }
     try {
       return await response.json()
     } catch {
-      throw new Error('The API did not return JSON. Check the API URL and proxy configuration.')
+      throw new Error('Studyspace is temporarily unavailable. Please try again.')
     }
   } catch (error) {
-    if (error instanceof TypeError) throw new Error('Cannot reach the API. Check that the backend is running, then retry.')
+    if (error instanceof TypeError) throw new Error('Cannot connect to Studyspace. Check your connection and try again.')
     throw error
   }
 }
@@ -230,12 +230,12 @@ export function createStudyClient(mode: Mode): StudyClient {
       chat: async (note, messages) => {
         validatePrompt(messages)
         const message = checked(await request(`/notes/${encodeURIComponent(note.id)}/chat/`, 'POST', { messages }), isMessage)
-        if (message.role !== 'assistant') throw new Error('The API did not return an assistant message.')
+        if (message.role !== 'assistant') throw new Error('We could not read the study response. Please try again.')
         return message
       },
       generateQuiz: async note => {
         const quiz = checked(await request(`/notes/${encodeURIComponent(note.id)}/quiz/`, 'POST', {}), isQuizDraft)
-        if (quiz.note_id !== note.id) throw new Error('The API returned a quiz for a different note. Please retry.')
+        if (quiz.note_id !== note.id) throw new Error('The quiz was generated for a different note. Please try again.')
         return quiz
       },
       saveQuiz: async draft => checked(await request('/quizzes/', 'POST', draft), isQuiz),

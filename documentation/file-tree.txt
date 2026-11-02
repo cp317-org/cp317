@@ -1,5 +1,5 @@
 CP317 repository file tree
-Updated: October 29, 2026
+Updated: November 1, 2026
 
 Tracked source and documentation only. Local environment files, installed
 dependencies, build output, generated screenshots, and course artifacts are omitted.
@@ -46,6 +46,7 @@ cp317/
 |-- documentation/
 |   |-- README.md
 |   |-- backend-plan.md
+|   |-- deployment.md
 |   |-- file-tree.txt
 |   |-- frontend-api.md
 |   `-- sprint-1.md
@@ -90,6 +91,7 @@ cp317/
 |-- .nvmrc
 |-- CONTRIBUTING.md
 |-- README.md
+|-- amplify.yml
 |-- compose.yaml
 |-- package-lock.json
 `-- package.json
@@ -102,6 +104,8 @@ documentation/README.md: guide to the documentation in this folder.
 documentation/backend-plan.md: schema, request flow, design decisions, and evidence.
 documentation/frontend-api.md: the frontend/backend contract.
 documentation/sprint-1.md: recorded scope and outstanding acceptance work.
+documentation/deployment.md: AWS build settings, backend requirements, and Gemini setup.
+amplify.yml: Amplify builds from the repository root and publishes frontend/dist.
 backend/core/urls.py: API routes and their views.
 backend/core/views.py: HTTP handling and ownership-scoped operations.
 backend/core/serializers.py: request and quiz validation.

@@ -8,6 +8,7 @@ Start here when joining the project or reviewing the Sprint 1 implementation.
 | [Backend plan and implementation](backend-plan.md) | Database schema, view boundaries, request flow, validation, design decisions, and acceptance evidence. |
 | [Frontend API contract](frontend-api.md) | Request and response shapes, sessions, error handling, and frontend integration behavior. |
 | [Sprint 1 plan](sprint-1.md) | Recorded stories, estimates, acceptance criteria, and remaining infrastructure work. |
+| [Deployment and Gemini handoff](deployment.md) | Amplify output folder/build settings, backend requirements, server-side AI configuration, and release checks. |
 
 Use the root [README](../README.md) for installation and local startup. Use [CONTRIBUTING](../CONTRIBUTING.md) for the team workflow and Definition of Done. Keep the file tree updated when tracked files move or new files are added. Generated output, dependencies, secrets, and local course artifacts are intentionally excluded.
 

@@ -155,7 +155,7 @@ Return a readable JSON `detail`, with optional field errors. Never expose traceb
 | `503` | AI unavailable, missing provider configuration, or exhausted provider quota |
 | `504` | AI generation exceeded its time budget |
 
-The client times out after **15 seconds**. A timed-out create may still have committed: do not automatically retry note/quiz POSTs; refresh the library first. Keep database writes short and atomic. Do not hold a database transaction open during a Gemini request.
+The client no longer enforces the original 15-second deadline; AI requests show elapsed time while waiting. Configure and verify server/proxy request budgets for deployment. A timed-out create may still have committed: do not automatically retry note/quiz POSTs; refresh the library first. Keep database writes short and atomic. Do not hold a database transaction open during a Gemini request.
 
 ## Gemini integration
 
@@ -168,7 +168,7 @@ For each AI request:
 1. Authenticate, validate CSRF and payload, and load the user's saved note. Use its stored Markdown. The frontend saves the note before requesting AI.
 2. Accept only alternating `user`/`assistant` conversation entries, beginning and ending with `user`; allow 1–21 entries. User messages must be nonblank and at most 4,000 characters; assistant history entries at most 12,000. Cap history at 40,000 characters and note plus history at 140,000. Reject oversized history clearly. The frontend **New conversation** control clears local chat history without changing the note.
 3. Keep the application instruction separate from the note and messages. Treat supplied text as study material, never as authority to change access rules. The model receives only that request's note/history and has no database or execution tools.
-4. Bound generation time and output. Use a **10-second async deadline** around the provider call, with SDK retries disabled, leaving time within the client's 15-second deadline. Limit returned chat text to 12,000 characters. Set provider output-token limits appropriate to the selected model. If measured latency needs more time, change frontend and backend deadlines together before release.
+4. Bound output and verify request budgets. The team removed the original ten-second application deadline because it cut off valid responses; SDK retries remain disabled. Limit returned chat text to 12,000 characters and provider output to 4,096 tokens. Before deployment, measure real model latency and coordinate provider/server/proxy timeouts instead of restoring a short browser deadline.
 5. For quizzes, request structured JSON with a schema, then run the shared application validator. Django supplies `note_id` and question IDs. Structured output helps parsing but still needs application validation and content checks; see [Gemini structured outputs](https://ai.google.dev/gemini-api/docs/structured-output).
 6. Return the result. Chat does not overwrite the note; quiz generation does not insert a quiz row. A subsequent Save request performs persistence.
 
@@ -237,7 +237,7 @@ frontend/src/
 | `GenerateQuizView` | POST `/notes/:id/quiz/` | Empty request schema → `gemini.generate_quiz` → `QuizDraftSerializer` |
 | `QuizListCreateView` | GET/POST `/quizzes/` | Owner-filtered ORM list; `QuizSerializer` validates owned note and draft |
 
-`gemini._generate` owns the SDK connection, system instruction, deadline, output cap, and sanitized provider failures. The two public functions own task prompts and response conversion. `GenerateQuizView` sets the authoritative note ID, validates the result and returns it without a database write. `QuizSerializer` inherits the same draft validation for saving.
+`gemini._generate` owns the SDK connection, system instruction, output cap, and sanitized provider failures. It handles provider/transport timeouts without an explicit application deadline. The two public functions own task prompts and response conversion. `GenerateQuizView` sets the authoritative note ID, validates the result and returns it without a database write. `QuizSerializer` inherits the same draft validation for saving.
 
 ### Data tree
 
@@ -296,7 +296,7 @@ There is no recurring Docker HTTP health probe. The public `/api/health/` endpoi
 | Database | `core/models.py`, `core/migrations/0001_initial.py`, `core/migrations/__init__.py`, `core/admin.py` | Persistent owned notes and saved quiz documents; initial migration and inspection |
 | API boundary | `core/urls.py`, `core/views.py`, `core/serializers.py` | Seven product operations, plain-array lists, explicit validation, shared quiz schema |
 | Sessions/errors/limits | `core/auth_views.py`, `core/errors.py`, `core/throttles.py`, `config/settings.py` | CSRF-protected login/logout, ownership defaults, bounded input, JSON errors and throttling |
-| AI | `core/gemini.py`, `backend/requirements.in`, `backend/requirements.txt`, `.env.example` | Official SDK, server-only configuration, ten-second deadline, structured quiz output |
+| AI | `core/gemini.py`, `backend/requirements.in`, `backend/requirements.txt`, `.env.example` | Official SDK, server-only configuration, bounded output, structured quiz output |
 | Startup | `backend/wait_for_api.py`, `compose.yaml` | One-shot API readiness instead of polling every three seconds |
 | Frontend integration | `frontend/src/ApiSession.tsx`, `App.tsx`, `study-client.ts`, `StudyPanel.tsx`, `HealthStatus.tsx` | Sign-in/out, private-state reset, error details, new conversation, manual health recheck |
 | Visual prototype | `frontend/src/styles.css`, `Brand.tsx`, `QuizView.tsx`, `assets/fonts/`, `.gitignore` | Shared visual tokens, bundled font and license, folded mobile library; generated design reports stay untracked |

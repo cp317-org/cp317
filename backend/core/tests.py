@@ -1,5 +1,7 @@
 from unittest.mock import patch
 
+from django.apps import apps
+from django.contrib.auth import get_user_model
 from django.db import OperationalError
 from django.test import TestCase
 from django.urls import reverse
@@ -40,6 +42,11 @@ class HealthTests(TestCase):
 
 
 class DefaultApiSecurityTests(TestCase):
+    def test_startup_does_not_query_or_seed_privileged_accounts(self):
+        with self.assertNumQueries(0):
+            apps.get_app_config("core").ready()
+        self.assertFalse(get_user_model().objects.filter(is_superuser=True).exists())
+
     def test_session_authentication_is_the_default(self):
         self.assertEqual(
             api_settings.DEFAULT_AUTHENTICATION_CLASSES, [SessionAuthentication]
