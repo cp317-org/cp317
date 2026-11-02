@@ -1,0 +1,2 @@
+# Install as /etc/cron.d/cp317-backup. The production server uses UTC.
+15 3 * * * root /usr/local/sbin/cp317-backup

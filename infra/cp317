@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+release=$(readlink -f /srv/cp317/current)
+export CP317_RELEASE=$(basename "$release")
+exec "$release/scripts/production.sh" "$@"

@@ -17,6 +17,8 @@ cp317/
 |   |-- config/
 |   |   |-- __init__.py
 |   |   |-- asgi.py
+|   |   |-- middleware.py
+|   |   |-- production.py
 |   |   |-- settings.py
 |   |   |-- urls.py
 |   |   `-- wsgi.py
@@ -32,6 +34,7 @@ cp317/
 |   |   |-- gemini.py
 |   |   |-- models.py
 |   |   |-- serializers.py
+|   |   |-- test_production.py
 |   |   |-- test_study.py
 |   |   |-- tests.py
 |   |   |-- throttles.py
@@ -80,18 +83,27 @@ cp317/
 |   |-- tsconfig.json
 |   `-- vite.config.ts
 |-- infra/
-|   `-- frontend.Dockerfile
+|   |-- Caddyfile
+|   |-- cp317
+|   |-- cp317-backup
+|   |-- cp317-backup.cron
+|   |-- cp317-backup.logrotate
+|   |-- frontend.Dockerfile
+|   `-- production.env.example
 |-- scripts/
 |   |-- dev.mjs
 |   |-- environment.mjs
-|   `-- environment.test.mjs
+|   |-- environment.test.mjs
+|   `-- production.sh
 |-- .dockerignore
 |-- .env.example
 |-- .gitignore
 |-- .nvmrc
+|-- AGENTS.md
 |-- CONTRIBUTING.md
 |-- README.md
 |-- amplify.yml
+|-- compose.production.yaml
 |-- compose.yaml
 |-- package-lock.json
 `-- package.json
@@ -104,8 +116,10 @@ documentation/README.md: guide to the documentation in this folder.
 documentation/backend-plan.md: schema, request flow, design decisions, and evidence.
 documentation/frontend-api.md: the frontend/backend contract.
 documentation/sprint-1.md: recorded scope and outstanding acceptance work.
-documentation/deployment.md: AWS build settings, backend requirements, and Gemini setup.
+documentation/deployment.md: production inventory, release/recovery runbook, and Gemini setup.
 amplify.yml: Amplify builds from the repository root and publishes frontend/dist.
+backend/config/production.py: HTTPS, host validation, shared throttles, and static assets.
+backend/config/middleware.py: private no-store headers for API/admin responses.
 backend/core/urls.py: API routes and their views.
 backend/core/views.py: HTTP handling and ownership-scoped operations.
 backend/core/serializers.py: request and quiz validation.
@@ -116,6 +130,14 @@ frontend/src/ApiSession.tsx: authentication and private workspace lifecycle.
 frontend/src/study-client.ts: HTTP, CSRF, validation, and demo storage.
 frontend/src/styles.css: shared visual tokens and responsive layout.
 compose.yaml: local PostgreSQL, Django, startup check, and frontend services.
+compose.production.yaml: production Caddy, Gunicorn/Django, and private PostgreSQL.
+infra/Caddyfile: HTTPS API/admin routing and trusted CloudFront proxy headers.
+infra/cp317: server command wrapper that selects the active release and image tag.
+infra/cp317-backup: scheduled database dump, private logging, and 14-day retention.
+infra/cp317-backup.cron: daily backup schedule for a server using UTC.
+infra/cp317-backup.logrotate: private backup log rotation.
+infra/production.env.example: production variable names; actual secrets stay on the server.
+scripts/production.sh: release, backup, scratch restore verification, and status commands.
 .github/workflows/ci.yml: frontend, backend, and Compose verification.
 
 Update this reference whenever tracked files are added, removed, or moved.

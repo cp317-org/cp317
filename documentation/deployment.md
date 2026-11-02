@@ -1,87 +1,238 @@
-# Deployment and Gemini handoff
+# Production deployment and Gemini runbook
 
-Prepared November 1, 2026. This is repository configuration and a deployment checklist, not evidence of a live AWS environment.
+Updated November 1, 2026. The core application is live: the Amplify build succeeded, and signed-in note/quiz storage and authentication checks passed through the deployed route. Gemini activation is explicitly deferred until the teammate supplies its key and model. Recovery and reboot checks still awaiting confirmation are identified below.
 
-## Message for the deployment teammate
+## Deployment inventory
 
-> The frontend output folder is `frontend/dist`. Run `npm ci` and `npm run build` from the repository root; Vite creates the folder, so it does not need to be committed. The root `amplify.yml` has the build settings. Select `frontend` as the Amplify monorepo app root. Use the reviewed branch containing the latest `develop` and deployment fixes: `main` and `aws-deployment-test` still point to the old scaffold as of November 1. Amplify hosts the frontend only; we also need an HTTPS Django API and persistent PostgreSQL before sign-in and cloud saving will work.
+| Item | Configuration |
+| --- | --- |
+| AWS project / selected Region | `317 Education Platform` / `us-east-2` |
+| AWS CLI profile | `cp317` |
+| Lightsail instance | `cp317-production`, Ubuntu 24.04, 2 GB plan at $12/month before other services and usage |
+| Static IP | `77.112.174.47` |
+| Backend HTTPS origin | `https://77-112-174-47.sslip.io` |
+| Amplify app | `d3j5now5dnu5kv` |
+| Amplify Git branch / display name | `codex/cp317-production` / `production` |
+| Frontend URL | [Production Studyspace](https://production.d3j5now5dnu5kv.amplifyapp.com) |
+| Verified initial release | `d2f01a1`; Amplify build `1` succeeded |
+| Server releases | `/srv/cp317/releases/<shortsha>`; never edit an existing release directory |
+| Active release pointer | `/srv/cp317/current` → `/srv/cp317/releases/d2f01a1` |
+| Server command wrapper | `/usr/local/bin/cp317`; resolves the active release and sets its image tag |
+| Runtime secrets | `/etc/cp317/production.env`, mode `0600`, outside Git |
+| Database backups | `/var/backups/cp317`, directory mode `0700`, dump files mode `0600` |
+| Scheduled database dumps | Daily at `03:15 UTC`; 14-day retention |
+| Lightsail automatic snapshots | Enabled at `07:00 UTC`; seven daily snapshots retained |
 
-## Amplify settings
+The backend currently depends on the third-party `sslip.io` DNS service. Replace it with a team-owned domain when available; update DNS, `BACKEND_HOST`, Django's allowed hosts, and the Amplify rewrite together. Keep the old route available until the new HTTPS route passes the signed-in checks.
+
+## How the services connect
+
+```text
+Browser → Amplify React frontend
+        → same-origin /api/... rewrite
+        → Lightsail Caddy HTTPS → Gunicorn/Django → private PostgreSQL
+```
+
+[`compose.production.yaml`](../compose.production.yaml) runs Caddy, one Gunicorn worker with four threads, and PostgreSQL 17. Only Caddy publishes ports 80/443. Database files and Caddy certificates use persistent Docker volumes. The Caddy 2.11.7 image is pinned by digest. This remains a single-server deployment: the team owns patching, monitoring, capacity, backups, and recovery.
+
+[`backend/config/production.py`](../backend/config/production.py) forces debug off, secure cookies, HTTPS redirects, and one-hour HSTS. Subdomain HSTS and browser preloading are deliberately disabled; their two `check --deploy` warnings are expected. WhiteNoise serves admin assets collected into the backend image. API/admin responses are private and `no-store`. Django's database cache stores throttle state in `cp317_cache`; throttles remain best-effort rather than a hard provider-spend cap.
+
+[`infra/Caddyfile`](../infra/Caddyfile) accepts forwarded client addresses only from configured AWS `CLOUDFRONT_ORIGIN_FACING` ranges, then replaces the upstream forwarding headers. Keep `CLOUDFRONT_TRUSTED_PROXIES` current from [AWS's published IP ranges](https://ip-ranges.amazonaws.com/ip-ranges.json); the loopback value in the example environment file is a placeholder. Never replace the trusted ranges with all internet addresses. Gunicorn must remain unreachable from public ports.
+
+`compose.yaml` and `npm run dev` remain local-development tools. Production uses the separate Compose file and [`scripts/production.sh`](../scripts/production.sh).
+
+## Amplify configuration
 
 | Setting | Value |
 | --- | --- |
 | Repository | `cp317-org/cp317` |
+| Automatic build branch | `codex/cp317-production` |
 | Monorepo app root | `frontend` |
-| Build working directory | Repository root (`buildPath: /`) |
-| Node.js | 24, matching `.nvmrc` |
-| Install command | `npm ci` |
-| Build command | `npm run build` |
-| Artifact/output directory | `frontend/dist`, relative to the build working directory |
-| Files to publish | `**/*` |
-| Public API base | `/api` (the application's default) |
+| Branch environment | `AMPLIFY_MONOREPO_APP_ROOT=frontend` |
+| Build working directory | Repository root, `buildPath: /` |
+| Node.js / install / build | Node 24 / `npm ci` / `npm run build` |
+| Published output | Contents of `frontend/dist`, files `**/*` |
+| Browser API base | `/api`; leave `VITE_API_BASE_URL` unset |
 
-The root `amplify.yml` contains these settings. For an already-created Amplify app, confirm `AMPLIFY_MONOREPO_APP_ROOT=frontend` in its environment settings. AWS requires that value to match `appRoot`. See [AWS monorepo build configuration](https://docs.aws.amazon.com/amplify/latest/userguide/monorepo-configuration.html).
+[`amplify.yml`](../amplify.yml) is the build definition. Generated `dist` files do not belong in Git. The branch environment must match `appRoot`, as described in [AWS's monorepo configuration](https://docs.aws.amazon.com/amplify/latest/userguide/monorepo-configuration.html).
 
-After a local build, `frontend/dist/index.html` and `frontend/dist/assets/` should exist. The artifact is the **contents of `frontend/dist`**, not the source folder or the entire repository. Do not upload `.env` or backend files as frontend assets.
-
-## Recommended sprint hosting
-
-First inventory the teammate's AWS account and existing resources; do not replace a working deployment based only on the repository. If nothing exists yet, a practical small staging setup is **one Lightsail Linux instance with production Docker Compose**: Caddy serves the built frontend and proxies `/api/` to Django/Gunicorn; PostgreSQL uses a persistent volume on the private Docker network. One HTTPS domain preserves the current authentication design. This production Compose configuration is not yet implemented; `compose.yaml` remains development-only.
-
-Lightsail offers bundled instance plans; Caddy can manage HTTPS after DNS, reachable ports 80/443, and persistent certificate storage are configured. The team would own patching, monitoring, database backups copied off the VM, and a demonstrated restore. One VM is a single point of failure, so this is a staging/small-pilot choice. For longer-lived production, use managed PostgreSQL with backups and appropriate availability. See [Lightsail plans](https://aws.amazon.com/lightsail/pricing/), [Caddy HTTPS](https://caddyserver.com/docs/automatic-https), and [Lightsail database availability](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-high-availability-databases.html).
-
-If Amplify is already underway, keep its frontend deployment and provision the backend separately. Avoid selecting extra services before checking the existing account: for example, App Runner connecting to private RDS through a VPC connector also needs an outbound route for Gemini. See [App Runner VPC networking](https://docs.aws.amazon.com/apprunner/latest/dg/network-vpc.html).
-
-## API connection and backend
-
-Prefer one public HTTPS origin with the frontend at `/` and Django at `/api/`. The existing client uses session cookies and reads the CSRF cookie from the page's origin. Setting `VITE_API_BASE_URL` to an unrelated backend domain is not a complete cross-origin authentication setup.
-
-If the team keeps Amplify, create a 200 reverse-proxy rewrite after the HTTPS backend exists:
+The configured rewrite appears before any SPA fallback:
 
 | Source | Target | Type |
 | --- | --- | --- |
-| `/api/<*>` | `https://YOUR-BACKEND-HOST/api/<*>` | `200 (Rewrite)` |
+| `/api/<*>` | `https://77-112-174-47.sslip.io/api/<*>` | `200 (Rewrite)` |
 
-Replace the target with the actual backend hostname. Put the API rule before any SPA fallback, and confirm errors return API JSON rather than `index.html`. AWS requires HTTPS reverse-proxy targets. Verify cookies, CSRF, POST/PATCH, and long AI responses through the deployed route; a successful static build does not establish this integration. See [AWS rewrite examples](https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html).
+The browser keeps using the frontend origin so it can read the CSRF cookie and send session cookies. An unrelated API URL alone does not implement cross-origin authentication. AWS reverse-proxy targets require HTTPS; see the [rewrite reference](https://docs.aws.amazon.com/amplify/latest/userguide/redirect-rewrite-examples.html). Preserve API errors as JSON, and do not apply positive caching to `/api/*`; AWS documents [zero-second reverse-proxy caching by default](https://docs.aws.amazon.com/amplify/latest/userguide/caching.html).
 
-Keep authenticated API responses uncached. AWS documents a zero-second default for reverse proxies; do not apply a positive cache override to `/api/*`. See [AWS cache behavior](https://docs.aws.amazon.com/amplify/latest/userguide/caching.html).
+## Server configuration
 
-Before exposing Django:
+Use [`infra/production.env.example`](../infra/production.env.example) as the list of required values, not as usable credentials. The server file needs a unique Django secret, unique database password, backend hostname, exact allowed hosts, the frontend's HTTPS CSRF origin, and current CloudFront origin ranges. Keep Gemini's two values empty until supplied. The Compose file selects `config.production` and private database host `db` automatically.
 
-- Use a production WSGI/ASGI server; the current Compose `runserver` command is for development.
-- Set `DJANGO_DEBUG=false`, a unique `DJANGO_SECRET_KEY`, exact `DJANGO_ALLOWED_HOSTS`, and the frontend's HTTPS origin in `DJANGO_CSRF_TRUSTED_ORIGINS`. Configure trusted proxy headers only for a proxy that strips/sets them correctly.
-- Configure private PostgreSQL connectivity, production credentials, durable storage, and migrations. Do not publish the database port to the internet.
-- Create an admin explicitly with `python manage.py createsuperuser`. Reset any `admin` account created by the previous startup hook; removing the hook does not change existing database accounts.
-- Serve collected Django static files if using the admin. Set request limits/timeouts based on measured Gemini calls; the team removed premature browser timeouts.
-- Run `python manage.py check --deploy` with the real deployment settings. Multi-worker instances need a shared throttle cache; current rate limits use local memory.
-- Verify a database backup restore and an application rollback before relying on the environment for submitted work.
+Use `sudoedit /etc/cp317/production.env` on the server when changing secrets. Do not print the complete file, source it into shell command history, commit it, or copy local-development credentials into production. SSH access belongs to authorized team members; keep their private SSH keys on their own computers.
 
-These requirements follow the [Django deployment checklist](https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/). No backend hosting service has been selected or provisioned by this change.
+## Release an update
 
-## Gemini configuration
+GitHub CI validates the frontend, backend, and local Compose stack. It does not deploy Lightsail. Amplify automatically builds a push to `codex/cp317-production`, so deploy a compatible backend first and coordinate changes that require both sides.
 
-The key belongs to the Django backend. For local development, edit the ignored **repository-root `.env`**, beside `compose.yaml`, and fill both existing entries:
+1. Review the intended commit and migration compatibility. Run `npm run typecheck`, `npm test`, `npm run build`, and `npm run test:backend`; require the relevant CI checks to pass. Preserve the previous server release and image.
+2. Package the exact reviewed commit on the developer computer, then transfer its archive to the server with your own authorized SSH key:
 
-```dotenv
-GEMINI_API_KEY=<your private key>
-GEMINI_MODEL=<a text-generation model ID available to your key>
-```
+   ```sh
+   release_sha=$(git rev-parse HEAD)
+   release=$(git rev-parse --short=7 "$release_sha")
+   git archive --format=tar.gz --output="/tmp/cp317-${release}.tar.gz" "$release_sha"
+   scp -i /path/to/your-ssh-key "/tmp/cp317-${release}.tar.gz" ubuntu@77.112.174.47:/tmp/
+   ```
 
-Select an available model in [Google's model list](https://ai.google.dev/gemini-api/docs/models) or AI Studio. The backend deliberately requires both values; a key alone will still report that AI is not configured. Never commit the key, paste it into issue comments, or place it in `VITE_*`, frontend source, or Amplify frontend build variables. See [Google's key guidance](https://ai.google.dev/gemini-api/docs/api-key).
+   An archive contains committed files only. It does not include uncommitted fixes or ignored environment files. Record the full SHA alongside the short release name.
 
-Restart with the new environment:
+3. On the server, set `release` to that short SHA and create a new directory. Do not reuse an existing release directory:
+
+   ```sh
+   release=REVIEWED_SHORT_SHA
+   (
+     set -eu
+     sudo test ! -e "/srv/cp317/releases/$release"
+     sudo install -d -m 0755 "/srv/cp317/releases/$release"
+     sudo tar -xzf "/tmp/cp317-${release}.tar.gz" -C "/srv/cp317/releases/$release"
+     cd "/srv/cp317/releases/$release"
+     sudo env CP317_RELEASE="$release" CP317_ENV_FILE=/etc/cp317/production.env \
+       ./scripts/production.sh deploy
+   )
+   ```
+
+   Stop if any command fails. The script builds `cp317-backend:<release>`, waits for PostgreSQL, backs up an existing schema, applies migrations, creates the shared cache table, checks production settings, and starts the services with health checks. It aborts on errors and does not automatically roll back migrations.
+
+4. Verify `https://77-112-174-47.sslip.io/api/health/` returns `{"status":"ok","database":"ok"}`. Update the active pointer only after the backend checks succeed:
+
+   ```sh
+   sudo ln -sfnT "/srv/cp317/releases/$release" /srv/cp317/current
+   ```
+
+5. Publish the same reviewed commit to the production Git branch through the team's reviewed release process, without force-pushing. Wait for its Amplify job to succeed, check the deployed commit, and complete the signed-in checks below. Do not treat a successful static build as a working full application.
+
+The installed `/usr/local/bin/cp317` wrapper, tracked as [`infra/cp317`](../infra/cp317), resolves `/srv/cp317/current`, sets `CP317_RELEASE` to its directory name, and runs that release's script. For routine server commands:
 
 ```sh
-docker compose up -d --force-recreate backend
+sudo cp317 status
 ```
 
-In AWS, inject the same two variables into the **backend runtime**, using that service's secret integration. Prefer Secrets Manager or Parameter Store SecureString with least-privilege access for a managed deployment. A server-only `.env` outside Git, owned by the deployment user with mode `0600`, is a limited staging option without managed rotation or access auditing. Keep development and deployed credentials separate. Do not assume a teammate's working local key is present in a deployed service. See [AWS secret-management practices](https://docs.aws.amazon.com/secretsmanager/latest/userguide/best-practices.html).
+Use the release-directory command in step 3 for a **new** deployment; the wrapper still points to the previous release until step 4. For backend logs:
 
-Use a short, non-sensitive study note for verification: sign in, save the note, request an explanation and follow-up, generate a quiz, save it, then sign out and back in to reopen both note and quiz. Confirm a second user cannot access them. Check relevance and quiz answers manually. A passing mocked provider test is not a real Gemini test.
+```sh
+cd /srv/cp317/current
+release=$(basename "$(pwd -P)")
+sudo env CP317_RELEASE="$release" CP317_ENV_FILE=/etc/cp317/production.env \
+  docker compose --env-file /etc/cp317/production.env -f compose.production.yaml \
+  logs --tail 100 backend
+```
 
-## Release evidence still needed
+Do not publish logs containing private notes or credentials.
 
-- Identify the AWS account, region, app/service names, current branch, and live URL with the deployment teammate. GitHub currently has no deployment records or configured environments; this does not prove that no AWS resources exist.
-- Publish the reviewed frontend/backend changes and verify the live app has sign-in rather than browser-demo controls.
-- Complete the real Gemini journey above and verify persistence after a deployed restart/redeployment.
-- Attach results/screenshots to stories #4–8, address issues #9 and #11, and update the sprint workbook from evidence.
+## Accounts and acceptance checks
+
+Startup does not create a default admin. An authorized operator can create one interactively on the server:
+
+```sh
+cd /srv/cp317/current
+release=$(basename "$(pwd -P)")
+sudo env CP317_RELEASE="$release" CP317_ENV_FILE=/etc/cp317/production.env \
+  docker compose --env-file /etc/cp317/production.env -f compose.production.yaml \
+  exec backend python manage.py createsuperuser
+```
+
+Create ordinary student accounts through the Django admin at the backend origin's `/admin/`; students do not need staff permissions. Reset any legacy seeded administrator password if migrating an older database. Share account credentials privately.
+
+Record each result, its timestamp, and the frontend/backend commits:
+
+- Direct backend and frontend `/api/health/` both return database-ready JSON over HTTPS.
+- The production frontend opens at sign-in, and login/logout work through Amplify with secure cookies and CSRF validation.
+- Create and edit a note, save it, sign out/in, and reopen it. A second account cannot read or change it.
+- Save and reopen a quiz using a valid fixture while Gemini remains deferred; do not describe this as live AI generation.
+- Repeat persistence checks after a backend restart or redeployment. Confirm API responses remain private and uncached.
+- Run the backup restore check, and demonstrate an application rollback with a compatible schema.
+- Complete real Gemini checks only after its key and model are configured.
+
+### Initial live evidence
+
+The deployment operator confirmed the following against release `d2f01a1`:
+
+| Check | Result |
+| --- | --- |
+| Amplify build `1` | `SUCCEED`; production frontend loads |
+| Direct and Amplify-proxied API health | HTTPS `200`, database `ok` |
+| Login/logout, CSRF-cookie rotation, forged-CSRF rejection | Passed through the public frontend route |
+| Note creation/editing and saved-quiz storage | Passed; two-user ownership isolation also passed |
+| Private response caching | `no-store` verified |
+| Browser acceptance | Signed in, edited a persisted note, answered a saved fixture quiz with `1/1` correct, and saw a clear AI-not-configured response |
+| Gemini | Intentionally unconfigured; expected `503` verified, real-provider tests deferred |
+| Scheduled backup runner | Manual run succeeded at `03:14:04 UTC`; actual cron run started `03:15:01` and completed `03:15:02 UTC` on November 2, 2026 (November 1 in Toronto) |
+| Live database restore-check | Passed: users/notes/quizzes = `3/1/1`; scratch database removed |
+| Runtime environment and backup permissions | Both verified as mode `0600` |
+| Full reboot persistence, manual snapshot, application rollback | Awaiting confirmation |
+
+The API acceptance script ran with real AI calls disabled (`AI=0`). Saved-quiz verification used a valid fixture, not a live Gemini response. The operator's local script at `/private/tmp/cp317_e2e.py` is test-session evidence, not a committed repository test or durable audit artifact.
+
+## Database backups and restore verification
+
+On the server:
+
+```sh
+sudo cp317 backup
+```
+
+The command prints only the resulting custom-format dump path. To verify a dump created by this deployment, copy that path into the following command:
+
+```sh
+backup_file=/var/backups/cp317/COPY-THE-BACKUP-FILENAME.dump
+sudo cp317 restore-check "$backup_file"
+```
+
+`restore-check` restores into a distinct `cp317_restorecheck_...` database, compares user/note/quiz counts to the dump's own snapshot, then removes the scratch database. It never replaces the production database. Local tests cover multiline notes, concurrent source changes after backup, file permissions, and scratch cleanup. The live server restore-check also passed with `3` users, `1` note, and `1` quiz, and removed its scratch database.
+
+Daily host dumps are installed at **03:15 UTC** through `/etc/cron.d/cp317-backup`. `/usr/local/sbin/cp317-backup` uses the active-release wrapper, logs to `/var/log/cp317-backup.log`, and prunes only completed deployment dumps older than 14 days after a successful backup. Log rotation keeps eight weekly rotations with private file permissions. Both a manual invocation and the November 2, 2026 `03:15 UTC` cron run succeeded; check the log for subsequent unattended runs.
+
+The tracked files are [`infra/cp317`](../infra/cp317), [`infra/cp317-backup`](../infra/cp317-backup), [`infra/cp317-backup.cron`](../infra/cp317-backup.cron), and [`infra/cp317-backup.logrotate`](../infra/cp317-backup.logrotate). On a replacement server, first provision its environment, release, and active symlink, then install these files from a reviewed release:
+
+```sh
+sudo install -o root -g root -m 0755 infra/cp317 /usr/local/bin/cp317
+sudo install -o root -g root -m 0755 infra/cp317-backup /usr/local/sbin/cp317-backup
+sudo install -o root -g root -m 0644 infra/cp317-backup.cron /etc/cron.d/cp317-backup
+sudo install -o root -g root -m 0644 infra/cp317-backup.logrotate /etc/logrotate.d/cp317-backup
+sudo /usr/local/sbin/cp317-backup
+```
+
+The cron schedule assumes the server uses UTC. Verify that timezone and the cron service on a replacement host. Host-only dumps share the server's failure risk. Lightsail automatic snapshots are enabled at **07:00 UTC** as another recovery layer; they incur storage charges and retain the latest seven daily snapshots. Deleting the source instance also deletes its automatic snapshots. See [Lightsail automatic snapshot behavior](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-configuring-automatic-snapshots.html). Preserve an independent recovery copy and test recovery to a replacement instance; enabled snapshots alone do not demonstrate recoverability.
+
+The release procedure must preserve database and certificate volumes. Do not use commands that erase production volumes or databases as part of an update. The script intentionally has no production-database restore command.
+
+## Application rollback
+
+Before deployment, record the previous release directory, image tag, and database backup. If the new schema is still compatible with the previous application, return to that release directory and use its `CP317_RELEASE` value with `docker compose ... up -d --no-build --wait`; check health and sign-in before moving `/srv/cp317/current` back. Coordinate the frontend rollback to a compatible successful build or reviewed revert.
+
+Changing an image does not reverse a database migration. If compatibility is uncertain, stop and prepare a recovery plan using the backup and migration history; do not improvise a production restore or erase the volume. A restoration may discard writes made after its backup. Automatic rollback is not implemented.
+
+## Enable Gemini when the teammate supplies it
+
+Both values are currently deferred; core sign-in, notes, and saved-quiz storage can be verified without them. Real chat and quiz generation require:
+
+```dotenv
+GEMINI_API_KEY=<private backend key>
+GEMINI_MODEL=<model ID available to that key>
+```
+
+Choose a model available to the key in [Google's model list](https://ai.google.dev/gemini-api/docs/models) or AI Studio. A key alone is insufficient. Keep both settings server-side; never put the key in `VITE_*`, frontend source, Amplify build variables, commits, or issue comments. Follow [Google's API-key guidance](https://ai.google.dev/gemini-api/docs/api-key) and set provider quotas appropriate to the project.
+
+For production, edit `/etc/cp317/production.env` privately, retain mode `0600`, and recreate only the backend using the current release:
+
+```sh
+cd /srv/cp317/current
+release=$(basename "$(pwd -P)")
+sudo env CP317_RELEASE="$release" CP317_ENV_FILE=/etc/cp317/production.env \
+  docker compose --env-file /etc/cp317/production.env -f compose.production.yaml \
+  up -d --no-deps --force-recreate --wait --wait-timeout 180 backend
+```
+
+No frontend rebuild is needed for these backend-only values. For local development, use the ignored repository-root `.env` beside `compose.yaml`, then run `docker compose up -d --force-recreate backend`.
+
+Verify with a short, non-sensitive note: sign in, request an explanation and follow-up, generate a quiz, save it, then sign out/in and reopen the note and quiz. Check correctness manually and confirm second-user isolation. Measure actual response times through Amplify; Gunicorn is configured with a 180-second worker timeout, but that does not establish the end-to-end request limit. Record real-provider evidence separately from mocked tests and from the core-app deployment.
