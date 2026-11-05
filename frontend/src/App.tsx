@@ -7,6 +7,7 @@ import { QuizView } from './QuizView'
 import { HealthStatus } from './HealthStatus'
 import { ApiSession } from './ApiSession'
 import { Brand } from './Brand'
+import { CommunityHub } from './community/CommunityHub'
 
 const blankNote: NoteInput = { title: '', content: '' }
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong. Please try again.'
@@ -25,6 +26,7 @@ function Workspace({ mode, onModeChange, username, onSignOut }: { mode: Mode; on
   const [notes, setNotes] = useState<Note[]>([])
   const [quizzes, setQuizzes] = useState<Quiz[]>([])
   const [draft, setDraft] = useState<NoteInput>(blankNote)
+  const [section, setSection] = useState<'workspace' | 'discussions' | 'communities'>('workspace')
   const [view, setView] = useState<'notes' | 'quizzes'>('notes')
   const [selectedQuiz, setSelectedQuiz] = useState<string | null>(null)
   const [search, setSearch] = useState('')
@@ -158,7 +160,11 @@ function Workspace({ mode, onModeChange, username, onSignOut }: { mode: Mode; on
           : 'Your workspace · Notes and saved quizzes are private to your account.'}
       </div>
 
-      <div className="workspace">
+      <nav className="workspace-nav" aria-label="Main navigation">
+        {(['workspace', 'discussions', 'communities'] as const).map(item => <button key={item} className="button quiet" aria-pressed={section === item} onClick={() => setSection(item)}>{item === 'workspace' ? 'Study workspace' : item === 'discussions' ? 'Discussions' : 'Communities'}</button>)}
+      </nav>
+      <div hidden={section === 'workspace'}><CommunityHub active={section !== 'workspace'} section={section === 'communities' ? 'communities' : 'discussions'} username={username} /></div>
+      <div className="workspace" hidden={section !== 'workspace'}>
         <aside id="note-library" className={`library${libraryOpen ? ' is-open' : ''}`} aria-label="Your library">
           <div className="section-heading"><h2>Library</h2><span className="text-muted">{view === 'notes' ? `${notes.length} ${notes.length === 1 ? 'note' : 'notes'}` : `${quizzes.length} ${quizzes.length === 1 ? 'quiz' : 'quizzes'}`}</span></div>
           <div className="library-tabs" aria-label="Library view">
@@ -194,7 +200,7 @@ function Workspace({ mode, onModeChange, username, onSignOut }: { mode: Mode; on
           <div className="library-footer"><span className="status-dot" aria-hidden="true" />{mode === 'demo' ? 'Stored on this device' : 'Backend API mode'}</div>
         </aside>
 
-        <main id="main" className="editor-panel" tabIndex={-1}>
+        <main id={section === 'workspace' ? 'main' : undefined} className="editor-panel" tabIndex={-1}>
           <header className="editor-header">
             <div className="breadcrumb"><span>Workspace</span><span aria-hidden="true">/</span>{view === 'notes' ? <h1>Notes</h1> : <strong>Practice</strong>}</div>
             {view === 'notes' && <div className="editor-actions"><a className="button quiet study-shortcut" href="#study-tools">Study tools</a><button className="button primary" type="button" disabled={saving || notesLoading || !dirty || !draft.title.trim() || !draft.content.trim()} onClick={() => void saveNote()}>{saving ? 'Saving…' : 'Save note'}</button></div>}

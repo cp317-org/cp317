@@ -1,0 +1,47 @@
+.workspace-nav { display:flex; gap:8px; flex-wrap:wrap; padding:8px 28px; border-bottom:1px solid var(--line); }
+.workspace-nav [aria-pressed=true], .discussion-filters [aria-pressed=true] { background:var(--accent-soft); color:var(--ink); }
+.community-hub { max-width:1120px; margin:auto; padding:32px 28px 64px; overflow-wrap:anywhere; }
+.community-title, .community-actions, .community-toolbar, .post-author, .post-context, .post-actions, .community-card-footer { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.community-title { justify-content:space-between; margin-bottom:20px; }
+.community-title h1 { font-size:26px; margin:0; font-weight:550; letter-spacing:-.6px; }
+.community-title p { margin:6px 0 0; }
+.community-demo { font-size:12px; color:var(--muted); margin-bottom:24px; }
+.community-toolbar { justify-content:space-between; margin:24px 0 16px; }
+.community-search { flex:1; min-width:180px; }
+.community-hub input, .community-hub select, .community-form input, .community-form select, .community-form textarea { border:1px solid var(--control); border-radius:var(--radius); background:var(--paper); padding:10px 12px; min-height:42px; max-width:100%; }
+.community-search input { width:100%; }
+.community-toolbar label { display:flex; align-items:center; gap:12px; }
+.discussion-filters { display:flex; gap:4px; overflow-x:auto; padding-bottom:8px; }
+.discussion-filters button { white-space:nowrap; }
+.discussion-feed { background:var(--paper); }
+.discussion-post { padding:26px; border-bottom:1px solid var(--line); }
+.post-author { font-size:13px; }
+.post-author time { color:var(--muted); margin-left:auto; }
+.student-avatar { display:inline-flex; align-items:center; justify-content:center; width:32px; height:32px; background:var(--raised); border-radius:50%; font-size:12px; }
+.post-context { margin:16px 0 8px; font-size:12px; color:var(--muted); }
+.question-label { color:var(--positive); background:var(--positive-bg); padding:3px 7px; }
+.discussion-post h2, .community-card h2 { margin:8px 0; font-size:19px; font-weight:550; letter-spacing:-.3px; }
+.discussion-post h1 { font-size:24px; font-weight:550; }
+.post-title, .text-button { background:none; border:0; padding:0; text-align:left; font:inherit; }
+.post-title:hover, .text-button:hover { text-decoration:underline; }
+.post-excerpt { white-space:pre-wrap; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; color:var(--muted); }
+.community-tags { display:flex; flex-wrap:wrap; gap:12px; font-size:12px; color:var(--muted); margin-top:12px; }
+.post-actions { margin-top:16px; }
+.post-actions [aria-pressed=true], .post-response [aria-pressed=true] { background:var(--accent-soft); }
+.community-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.community-card { padding:24px; border:1px solid var(--line); background:var(--paper); }
+.community-card-footer { margin-top:24px; font-size:12px; }
+.community-image { width:64px; height:64px; object-fit:cover; }
+.post-comments { padding:28px 26px; background:var(--paper); }
+.post-comments h2 { font-size:18px; }
+.post-response { border-bottom:1px solid var(--line); padding:20px 0; }
+.post-response p { white-space:pre-wrap; }
+.community-modal { width:min(600px,calc(100% - 32px)); max-height:90svh; overflow:auto; padding:24px; border:1px solid var(--control); background:var(--paper); color:var(--ink); }
+.community-modal::backdrop { background:rgb(0 0 0 / .4); }
+.community-modal h2 { margin:0; font-size:22px; }
+.community-form { display:grid; gap:18px; margin-top:24px; }
+.community-form label { display:grid; gap:6px; }
+.community-form textarea { resize:vertical; width:100%; }
+.community-form > .button { justify-self:start; }
+.community-form .community-actions { justify-content:flex-end; }
+@media(max-width:650px) { .workspace-nav { padding:8px 20px; } .community-hub { padding:24px 20px; } .community-list { grid-template-columns:1fr; } .discussion-post,.community-card,.post-comments { padding:20px 16px; } .community-title { align-items:flex-start; } .community-title .community-actions { gap:8px; } .post-author time { margin-left:44px; width:100%; } .community-toolbar { align-items:stretch; } }
