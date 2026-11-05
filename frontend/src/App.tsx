@@ -7,6 +7,7 @@ import { QuizView } from './QuizView'
 import { HealthStatus } from './HealthStatus'
 import { ApiSession } from './ApiSession'
 import { Brand } from './Brand'
+import { Icon } from './Icon'
 import { CommunityHub } from './community/CommunityHub'
 
 const blankNote: NoteInput = { title: '', content: '' }
@@ -139,11 +140,13 @@ function Workspace({ mode, onModeChange, username, onSignOut }: { mode: Mode; on
       <a className="skip-link" href="#main">Skip to workspace</a>
       <header className="app-header">
         <Brand />
+        <nav className="workspace-nav" aria-label="Main navigation">
+          {(['workspace', 'discussions', 'communities'] as const).map(item => <button key={item} className="button quiet" aria-pressed={section === item} onClick={() => setSection(item)}><Icon name={item === 'workspace' ? 'notes' : item} />{item === 'workspace' ? 'Study workspace' : item === 'discussions' ? 'Discussions' : 'Communities'}</button>)}
+        </nav>
         <div className="header-actions">
-          <button className="button secondary library-toggle" aria-controls="note-library" aria-expanded={libraryOpen} onClick={() => setLibraryOpen(value => !value)}>Library</button>
           {mode === 'api' && <HealthStatus />}
           {onSignOut && <><span className="text-muted">{username}</span><button className="button quiet" disabled={saving} onClick={() => void logout()}>Sign out</button></>}
-          <label className="mode-control">Data source
+          <label className="mode-control"><span>Data source</span>
             <select value={mode} disabled={saving} onChange={event => {
               if (canLeave()) onModeChange(event.target.value as Mode)
             }}>
@@ -153,16 +156,13 @@ function Workspace({ mode, onModeChange, username, onSignOut }: { mode: Mode; on
           </label>
         </div>
       </header>
-      <div className="mode-banner">
+      <div className="mode-banner" hidden={section !== 'workspace'}>
         <span className="status-dot" aria-hidden="true" />
         {mode === 'demo'
           ? 'Browser demo · Saved on this device. AI responses are samples.'
           : 'Your workspace · Notes and saved quizzes are private to your account.'}
       </div>
 
-      <nav className="workspace-nav" aria-label="Main navigation">
-        {(['workspace', 'discussions', 'communities'] as const).map(item => <button key={item} className="button quiet" aria-pressed={section === item} onClick={() => setSection(item)}>{item === 'workspace' ? 'Study workspace' : item === 'discussions' ? 'Discussions' : 'Communities'}</button>)}
-      </nav>
       <div hidden={section === 'workspace'}><CommunityHub active={section !== 'workspace'} section={section === 'communities' ? 'communities' : 'discussions'} username={username} /></div>
       <div className="workspace" hidden={section !== 'workspace'}>
         <aside id="note-library" className={`library${libraryOpen ? ' is-open' : ''}`} aria-label="Your library">
@@ -175,7 +175,7 @@ function Workspace({ mode, onModeChange, username, onSignOut }: { mode: Mode; on
             <input type="search" placeholder={`Search ${view}…`} value={search} onChange={event => setSearch(event.target.value)} />
           </label>
           <button className="button secondary new-note" type="button" disabled={saving || notesLoading} onClick={() => { openNote(blankNote); setSearch('') }}>
-            <span aria-hidden="true">＋</span> New note
+            <Icon name="plus" /> New note
           </button>
           {(view === 'notes' ? notesLoading : quizzesLoading) && <p className="loading-state" role="status">Loading your {view}…</p>}
           {(view === 'notes' ? notesError : quizzesError) && <div className="error" role="alert">
@@ -184,12 +184,12 @@ function Workspace({ mode, onModeChange, username, onSignOut }: { mode: Mode; on
           <ul className="library-list">
             {view === 'notes' ? filteredNotes.map(note => (
               <li key={note.id}><button className="library-item" aria-label={`Open note ${note.title}`} aria-current={draft.id === note.id ? 'true' : undefined} disabled={saving} onClick={() => openNote(note)}>
-                <span className="item-icon" aria-hidden="true">≡</span>
+                <Icon className="item-icon" name="notes" />
                 <span className="item-copy"><strong>{note.title}</strong><small>{note.content.replace(/[#*`>]/g, '').slice(0, 60)}</small><span className="item-meta">{noteDate(note.updated_at)}</span></span>
               </button></li>
             )) : filteredQuizzes.map(quiz => (
               <li key={quiz.id}><button className="library-item" aria-label={`Open quiz ${quiz.title}`} aria-current={selectedQuiz === quiz.id ? 'true' : undefined} onClick={() => { setSelectedQuiz(quiz.id); setLibraryOpen(false) }}>
-                <span className="item-icon" aria-hidden="true">?</span>
+                <Icon className="item-icon" name="quiz" />
                 <span className="item-copy"><strong>{quiz.title}</strong><small>{quiz.questions.length} questions</small><span className="item-meta">{noteDate(quiz.created_at)}</span></span>
               </button></li>
             ))}
@@ -203,7 +203,13 @@ function Workspace({ mode, onModeChange, username, onSignOut }: { mode: Mode; on
         <main id={section === 'workspace' ? 'main' : undefined} className="editor-panel" tabIndex={-1}>
           <header className="editor-header">
             <div className="breadcrumb"><span>Workspace</span><span aria-hidden="true">/</span>{view === 'notes' ? <h1>Notes</h1> : <strong>Practice</strong>}</div>
-            {view === 'notes' && <div className="editor-actions"><a className="button quiet study-shortcut" href="#study-tools">Study tools</a><button className="button primary" type="button" disabled={saving || notesLoading || !dirty || !draft.title.trim() || !draft.content.trim()} onClick={() => void saveNote()}>{saving ? 'Saving…' : 'Save note'}</button></div>}
+            <div className="editor-actions">
+              <button className="button secondary library-toggle" aria-controls="note-library" aria-expanded={libraryOpen} onClick={() => setLibraryOpen(value => !value)}>Library</button>
+              {view === 'notes' && <>
+                <a className="button quiet study-shortcut" href="#study-tools">Study tools</a>
+                <button className="button primary" type="button" disabled={saving || notesLoading || !dirty || !draft.title.trim() || !draft.content.trim()} onClick={() => void saveNote()}>{saving ? 'Saving…' : 'Save note'}</button>
+              </>}
+            </div>
           </header>
           {view === 'notes' ? <>
             <div className="note-heading">
@@ -214,7 +220,7 @@ function Workspace({ mode, onModeChange, username, onSignOut }: { mode: Mode; on
             <div className="editor-tabs" aria-label="Editor view">
               <button type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>Write</button>
               <button type="button" aria-pressed={preview} onClick={() => setPreview(true)}>Preview</button>
-              <span>Markdown supported</span>
+              <span><Icon name="markdown" />Markdown supported</span>
             </div>
             {saveError && <div className="error" role="alert">{saveError} Your changes are still in the editor.</div>}
             {saveStatus && <p className="notice" role="status">{saveStatus}</p>}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ChatMessage, Mode, Note, Quiz, QuizDraft, StudyClient } from './study-client'
 import { Markdown } from './Markdown'
 import { QuizView } from './QuizView'
+import { Icon } from './Icon'
 
 type Props = { client: StudyClient; note: Note | undefined; ready: boolean; mode: Mode; hidden: boolean; onSaveQuiz: (draft: QuizDraft) => Promise<Quiz> }
 const messageOf = (error: unknown) => error instanceof Error ? error.message : 'Please try again.'
@@ -71,12 +72,12 @@ export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz }: Pr
           {messages.map((message, index) => <div className={`chat-message ${message.role}`} key={index}><span className="message-label">{message.role === 'user' ? 'You' : mode === 'demo' ? 'Sample reply' : 'Study companion'}</span><div className="markdown-preview"><Markdown>{message.content}</Markdown></div></div>)}
           {pendingPrompt && <><div className="chat-message user"><span className="message-label">You</span><p>{pendingPrompt}</p></div><p className="loading-state" role="status">Preparing a response…</p></>}
         </div>
-        {messages.length === 0 && <div className="prompt-suggestions">{['Explain this note', 'Find knowledge gaps', 'Give me an example'].map(text => <button type="button" key={text} disabled={!ready || Boolean(pendingPrompt)} onClick={() => void send(text)}>{text}<span aria-hidden="true">↗</span></button>)}</div>}
+        {messages.length === 0 && <div className="prompt-suggestions">{['Explain this note', 'Find knowledge gaps', 'Give me an example'].map(text => <button type="button" key={text} disabled={!ready || Boolean(pendingPrompt)} onClick={() => void send(text)}>{text}<Icon name="arrow" /></button>)}</div>}
         {chatError && <div className="error" role="alert">{chatError} Your prompt is kept below; send it again to retry.</div>}
         <form className="chat-form" onSubmit={event => { event.preventDefault(); void send() }}>
           <label className="sr-only" htmlFor="chat-prompt">Ask about this note</label>
           <textarea id="chat-prompt" rows={3} maxLength={4000} value={prompt} disabled={!ready || Boolean(pendingPrompt)} placeholder="Ask about this note…" onChange={event => setPrompt(event.target.value)} />
-          <button className="button primary" type="submit" disabled={!ready || !prompt.trim() || Boolean(pendingPrompt)}>{pendingPrompt ? 'Thinking…' : 'Send message'}<span aria-hidden="true">↑</span></button>
+          <button className="button primary" type="submit" disabled={!ready || !prompt.trim() || Boolean(pendingPrompt)}>{pendingPrompt ? 'Thinking…' : 'Send message'}<Icon name="up" /></button>
         </form>
       </> : <>
         <div className="quiz-intro"><h3>Practice this note.</h3><p>Create a short multiple-choice quiz, then save it for another study session.</p></div>

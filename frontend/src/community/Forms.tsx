@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { categories } from './data'
+import { Icon } from '../Icon'
 import type { Category, Community, Post } from './data'
 export const tagsFrom = (value: string) => [...new Set(value.split(',').map(tag => tag.trim().replace(/^#/, '')).filter(Boolean))].slice(0, 10)
 export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { const previous = document.activeElement as HTMLElement; ref.current?.showModal(); return () => previous?.focus() }, [])
-  return <dialog ref={ref} className="community-modal" aria-label={title} onCancel={close}><div className="community-title"><h2>{title}</h2><button className="button quiet" onClick={close} aria-label="Close form">×</button></div>{children}</dialog>
+  return <dialog ref={ref} className="community-modal" aria-label={title} onCancel={close}><div className="community-title"><h2>{title}</h2><button className="button quiet" onClick={close} aria-label="Close form"><Icon name="close" /></button></div>{children}</dialog>
 }
 export function CreatePostModal({ question, communityId, communities, close, submit }: { question: boolean; communityId: string; communities: Community[]; close: () => void; submit: (post: Omit<Post, 'id' | 'author' | 'date' | 'likes' | 'liked' | 'replies'>) => void }) {
   const [category, setCategory] = useState<Category>(question ? 'Study Question' : 'General Discussion')
