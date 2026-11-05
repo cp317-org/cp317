@@ -1,8 +1,9 @@
+import { Button } from '../shared/components/Button'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { getSession, signIn, signOut } from './study-client'
-import type { SessionUser } from './study-client'
-import { Brand } from './Brand'
+import { getSession, signIn, signOut } from '../shared/api/study-client'
+import type { SessionUser } from '../shared/api/study-client'
+import { Brand } from '../shared/components/Brand'
 
 type Props = { onDemo: () => void; children: (user: SessionUser, logout: () => Promise<void>) => ReactNode }
 
@@ -49,12 +50,12 @@ export function ApiSession({ onDemo, children }: Props) {
       <input id="username" autoComplete="username" maxLength={150} required value={username} disabled={busy} onChange={event => setUsername(event.target.value)} />
       <label htmlFor="password">Password</label>
       <input id="password" type="password" autoComplete="current-password" required value={password} disabled={busy} onChange={event => setPassword(event.target.value)} />
-      <button className="button primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+      <Button className="button primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>
     </form>}
     {error && <p className="error" role="alert">{error}</p>}
     <div className="header-actions">
-      <button className="button quiet" disabled={busy || checking} onClick={() => setAttempt(value => value + 1)}>Retry session</button>
-      <button className="button secondary" disabled={busy} onClick={onDemo}>Back to browser demo</button>
+      <Button className="button quiet" disabled={busy || checking} onClick={() => setAttempt(value => value + 1)}>Retry session</Button>
+      <Button className="button secondary" disabled={busy} onClick={onDemo}>Back to browser demo</Button>
     </div>
     <p className="session-help">Need an account? Ask your team administrator.</p>
   </main></div>

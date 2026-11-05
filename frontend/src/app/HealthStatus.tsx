@@ -1,3 +1,4 @@
+import { Button } from '../shared/components/Button'
 import { useEffect, useRef, useState } from 'react'
 
 async function checkHealth(): Promise<'ready' | 'offline'> {
@@ -26,6 +27,6 @@ export function HealthStatus() {
     return () => { active = false }
   }, [attempt])
   return <div className="connection-status"><span role="status">{status === 'checking' ? 'Checking API…' : status === 'ready' ? 'API + database online' : 'API unavailable'}</span>
-    <button type="button" className="button quiet" disabled={status === 'checking'} onClick={() => setAttempt(value => value + 1)}>{status === 'offline' ? 'Retry connection' : 'Check connection'}</button>
+    <Button type="button" className="button quiet" disabled={status === 'checking'} onClick={() => setAttempt(value => value + 1)}>{status === 'offline' ? 'Retry connection' : 'Check connection'}</Button>
   </div>
 }

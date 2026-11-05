@@ -1,10 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { CommunityHub } from './CommunityHub'
+import { CollaborationRoutes } from './CollaborationRoutes'
 beforeAll(() => { HTMLDialogElement.prototype.showModal = function () { this.open = true } })
 describe('community preview', () => {
   it('creates a study question, responds, and toggles response votes', () => {
-    render(<CommunityHub section="discussions" />)
+    render(<CollaborationRoutes section="discussions" />)
     fireEvent.click(screen.getByRole('button', { name: 'Ask a Question' }))
     const dialog = within(screen.getByRole('dialog'))
     fireEvent.change(dialog.getByLabelText('Question title'), { target: { value: 'How does routing work?' } })
@@ -20,7 +20,7 @@ describe('community preview', () => {
     fireEvent.click(vote); expect(vote).toHaveTextContent('0')
   })
   it('creates a community and filters its posts', () => {
-    render(<CommunityHub section="communities" />)
+    render(<CollaborationRoutes section="communities" />)
     fireEvent.click(screen.getByRole('button', { name: 'Create Community' }))
     const dialog = within(screen.getByRole('dialog'))
     fireEvent.change(dialog.getByLabelText('Community Name'), { target: { value: 'Algorithms study group' } })
@@ -37,10 +37,10 @@ describe('community preview', () => {
     expect(screen.getByRole('heading', { name: 'First session' })).toBeInTheDocument()
   })
   it('searches discussions and restricts private community access', () => {
-    const view = render(<CommunityHub section="discussions" />)
+    const view = render(<CollaborationRoutes section="discussions" />)
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'nonexistent topic' } })
     expect(screen.getByText('0 discussions')).toBeInTheDocument()
-    view.rerender(<CommunityHub section="communities" />)
+    view.rerender(<CollaborationRoutes section="communities" />)
     fireEvent.click(screen.getByRole('button', { name: 'Quiet study crew' }))
     expect(screen.getByText(/Only members can view its discussions/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Create Post' })).not.toBeInTheDocument()

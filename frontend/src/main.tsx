@@ -1,8 +1,9 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
-import './theme.css'
-import './styles.css'
+import './shared/styles/collaboration.css'
+import './shared/styles/theme.css'
+import './shared/styles/styles.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

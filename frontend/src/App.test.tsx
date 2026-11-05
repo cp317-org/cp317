@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import type { Note } from './study-client'
+import type { Note } from './shared/api/study-client'
 
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 const apiNote: Note = { id: 'n1', title: 'Backend note', content: '# A saved note', updated_at: '2026-10-28T12:00:00Z' }

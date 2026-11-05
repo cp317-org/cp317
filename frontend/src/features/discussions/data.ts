@@ -1,13 +1,6 @@
-export type Category = 'General Discussion' | 'Study Question' | 'Resource Sharing'
-export type Community = { id: string; name: string; description: string; category: string; tags: string[]; visibility: 'Public' | 'Private'; image?: string; members: number; joined: boolean }
-export type Reply = { id: string; author: string; body: string; date: string; likes: number; liked: boolean }
-export type Post = { id: string; author: string; title: string; body: string; category: Category; course: string; communityId: string; tags: string[]; date: string; likes: number; liked: boolean; replies: Reply[] }
+import type { Category, Post } from './types'
+
 export const categories: Category[] = ['General Discussion', 'Study Question', 'Resource Sharing']
-export const initialCommunities: Community[] = [
-  { id: 'cp317', name: 'CP317 · Software Engineering', description: 'Talk through requirements, compare design approaches, and find your next study partner.', category: 'Course', tags: ['CP317', 'software-engineering'], visibility: 'Public', members: 48, joined: true },
-  { id: 'cp372', name: 'CP372 · Computer Networks', description: 'From packet switching to transport protocols. Bring your questions and work through them together.', category: 'Course', tags: ['CP372', 'networks'], visibility: 'Public', members: 32, joined: false },
-  { id: 'study', name: 'Quiet study crew', description: 'A small group coordinating weekly library sessions and keeping each other accountable.', category: 'Study group', tags: ['study-sessions'], visibility: 'Private', members: 8, joined: false },
-]
 export const initialPosts: Post[] = [
   { id: 'requirements', author: 'Maya Chen', title: 'How do you separate functional and non-functional requirements?', body: 'I’m working on the CP317 requirements document and keep second-guessing where things belong.\n\nFor example, is “students can search their notes in under two seconds” one requirement or two? How would you write this clearly?', category: 'Study Question', course: 'CP317', communityId: 'cp317', tags: ['requirements', 'CP317'], date: '2026-11-04T20:30:00Z', likes: 7, liked: false, replies: [{ id: 'r1', author: 'Alex Patel', body: 'I would split it: searching notes is the functional requirement, and the two-second response time is the performance constraint. That also makes each one easier to test.', date: '2026-11-04T21:00:00Z', likes: 3, liked: false }] },
   { id: 'revision', author: 'Jordan Williams', title: 'What’s your approach to revising for a practical exam?', body: 'I’ve been alternating between explaining concepts aloud and solving practice problems. Curious what has worked for others, especially when several courses have deadlines in the same week.', category: 'General Discussion', course: '', communityId: '', tags: ['revision', 'study-habits'], date: '2026-11-04T18:00:00Z', likes: 4, liked: false, replies: [] },

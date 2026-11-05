@@ -2,7 +2,7 @@
    surface quiet; reserve the yellow accent for actions and selected controls. */
 @font-face {
   font-family: 'Geist';
-  src: url('./assets/fonts/Geist-Variable.ttf') format('truetype');
+  src: url('../../assets/fonts/Geist-Variable.ttf') format('truetype');
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;
