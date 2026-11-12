@@ -1,5 +1,6 @@
+import { Button } from '../../shared/components/Button'
 import { useId, useState } from 'react'
-import type { QuizDraft } from './study-client'
+import type { QuizDraft } from '../../shared/api/study-client'
 
 export function QuizView({ quiz }: { quiz: QuizDraft }) {
   const groupId = useId()
@@ -17,7 +18,7 @@ export function QuizView({ quiz }: { quiz: QuizDraft }) {
       {checked && <p className="answer-explanation">{question.explanation}</p>}
     </fieldset>)}
     {checked && <p className="quiz-score" role="status">{correct} of {quiz.questions.length} correct</p>}
-    <div className="quiz-actions"><button className="button primary" disabled={!complete && !checked} onClick={() => { if (checked) { setAnswers({}); setChecked(false) } else setChecked(true) }}>{checked ? 'Try again' : 'Check answers'}</button>
+    <div className="quiz-actions"><Button className="button primary" disabled={!complete && !checked} onClick={() => { if (checked) { setAnswers({}); setChecked(false) } else setChecked(true) }}>{checked ? 'Try again' : 'Check answers'}</Button>
       {!complete && !checked && <small className="text-muted">Answer every question to check your score.</small>}
     </div>
   </div>

@@ -1,0 +1,6 @@
+export { DiscussionsPage } from './DiscussionsPage'
+export { DiscussionPage } from './DiscussionPage'
+export { CreatePostModal } from './CreatePostModal'
+export { useDiscussions } from './useDiscussions'
+export type { Category, Post, PostInput, Reply } from './types'
+export type { DiscussionsModel } from './useDiscussions'

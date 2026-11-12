@@ -1,7 +1,9 @@
+import { Button } from '../../shared/components/Button'
 import { useEffect, useRef, useState } from 'react'
-import type { ChatMessage, Mode, Note, Quiz, QuizDraft, StudyClient } from './study-client'
-import { Markdown } from './Markdown'
+import type { ChatMessage, Mode, Note, Quiz, QuizDraft, StudyClient } from '../../shared/api/study-client'
+import { Markdown } from '../../shared/components/Markdown'
 import { QuizView } from './QuizView'
+import { Icon } from '../../shared/components/Icon'
 
 type Props = { client: StudyClient; note: Note | undefined; ready: boolean; mode: Mode; hidden: boolean; onSaveQuiz: (draft: QuizDraft) => Promise<Quiz> }
 const messageOf = (error: unknown) => error instanceof Error ? error.message : 'Please try again.'
@@ -81,24 +83,24 @@ export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz }: Pr
       {!ready && <p className="panel-hint">Save your note and any changes to use the study tools.</p>}
       {mode === 'demo' && <p className="panel-hint demo-hint">Sample responses · No AI provider is connected.</p>}
       {tab === 'chat' ? <>
-        {messages.length > 0 && <button className="button quiet" disabled={Boolean(pendingPrompt)} onClick={() => { setMessages([]); setChatError(''); setPrompt('') }}>New conversation</button>}
+        {messages.length > 0 && <Button className="button quiet" disabled={Boolean(pendingPrompt)} onClick={() => { setMessages([]); setChatError(''); setPrompt('') }}>New conversation</Button>}
         <div className="chat-log" aria-live="polite" aria-busy={Boolean(pendingPrompt)}>
           {messages.length === 0 && !pendingPrompt && <div className="empty-state chat-empty"><h3>A second look.</h3><p>Find the gaps, unpack an idea, or work through an example.</p></div>}
           {messages.map((message, index) => <div className={`chat-message ${message.role}`} key={index}><span className="message-label">{message.role === 'user' ? 'You' : mode === 'demo' ? 'Sample reply' : 'Study companion'}</span><div className="markdown-preview"><Markdown>{message.content}</Markdown></div></div>)}
           {pendingPrompt && <><div className="chat-message user"><span className="message-label">You</span><p>{pendingPrompt}</p></div><p className="loading-state"><span role="status">Preparing a response…</span><span aria-hidden="true"> {elapsedLabel(elapsedMs)}</span></p></>}
         </div>
-        {messages.length === 0 && <div className="prompt-suggestions">{['Explain this note', 'Find knowledge gaps', 'Give me an example'].map(text => <button type="button" key={text} disabled={!ready || Boolean(pendingPrompt)} onClick={() => void send(text)}>{text}<span aria-hidden="true">↗</span></button>)}</div>}
+        {messages.length === 0 && <div className="prompt-suggestions">{['Explain this note', 'Find knowledge gaps', 'Give me an example'].map(text => <button type="button" key={text} disabled={!ready || Boolean(pendingPrompt)} onClick={() => void send(text)}>{text}<Icon name="arrow" /></button>)}</div>}
         {chatError && <div className="error" role="alert">{chatError} Your prompt is kept below; send it again to retry.</div>}
         <form className="chat-form" onSubmit={event => { event.preventDefault(); void send() }}>
           <label className="sr-only" htmlFor="chat-prompt">Ask about this note</label>
           <textarea id="chat-prompt" rows={3} maxLength={4000} value={prompt} disabled={!ready || Boolean(pendingPrompt)} placeholder="Ask about this note…" onChange={event => setPrompt(event.target.value)} />
-          <button className="button primary" type="submit" disabled={!ready || !prompt.trim() || Boolean(pendingPrompt)}>{pendingPrompt ? 'Thinking…' : 'Send message'}<span aria-hidden="true">↑</span></button>
+          <Button className="button primary" type="submit" disabled={!ready || !prompt.trim() || Boolean(pendingPrompt)}>{pendingPrompt ? 'Thinking…' : 'Send message'}<Icon name="up" /></Button>
         </form>
       </> : <>
         <div className="quiz-intro"><h3>Practice this note.</h3><p>Create a short multiple-choice quiz, then save it for another study session.</p></div>
-        <button className="button primary" disabled={!ready || quizBusy || quizSaving} onClick={() => void generate()}>{quizBusy ? 'Generating quiz…' : quiz ? 'Generate another quiz' : 'Generate quiz'}</button>
+        <Button className="button primary" disabled={!ready || quizBusy || quizSaving} onClick={() => void generate()}>{quizBusy ? 'Generating quiz…' : quiz ? 'Generate another quiz' : 'Generate quiz'}</Button>
         {quizError && <div className="error" role="alert">{quizError}</div>}
-        {quiz && <><div className="generated-quiz-heading"><h3>{quiz.title}</h3><button className="button secondary" disabled={quizBusy || quizSaving || quizSaved} onClick={() => void save()}>{quizSaving ? 'Saving…' : quizSaved ? 'Quiz saved' : 'Save quiz'}</button></div>
+        {quiz && <><div className="generated-quiz-heading"><h3>{quiz.title}</h3><Button className="button secondary" disabled={quizBusy || quizSaving || quizSaved} onClick={() => void save()}>{quizSaving ? 'Saving…' : quizSaved ? 'Quiz saved' : 'Save quiz'}</Button></div>
           {quizSaved && <p className="notice" role="status">Saved. Find it under Saved quizzes in your library.</p>}
           <QuizView key={quizVersion} quiz={quiz} />
         </>}

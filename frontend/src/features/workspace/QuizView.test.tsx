@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { QuizView } from './QuizView'
-import type { QuizDraft } from './study-client'
+import type { QuizDraft } from '../../shared/api/study-client'
 
 const quiz: QuizDraft = {
   note_id: 'scrum', title: 'Scrum practice', questions: [
