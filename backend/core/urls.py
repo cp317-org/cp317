@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import path, include
 
 from . import auth_views, views
 
@@ -14,4 +14,7 @@ urlpatterns = [
     path("notes/<uuid:pk>/chat/", views.NoteChatView.as_view(), name="note-chat"),
     path("notes/<uuid:pk>/quiz/", views.GenerateQuizView.as_view(), name="note-quiz"),
     path("quizzes/", views.QuizListCreateView.as_view(), name="quizzes"),
+
+    #path("api-key/", views.QuizListCreateView.as_view(), name="api-key"),
+    path("forums/", include("forums.urls")), # this adds all the urls from forums/urls.py
 ]
