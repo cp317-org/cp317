@@ -50,6 +50,11 @@ export async function signIn(username: string, password: string): Promise<Sessio
   return sessionUser(await request('/auth/login/', 'POST', { username, password }))
 }
 
+export async function register(username: string, password: string): Promise<SessionUser> {
+  await request('/auth/csrf/')
+  return sessionUser(await request('/auth/register/', 'POST', { username, password }))
+}
+
 export async function signOut(): Promise<void> {
   await request('/auth/logout/', 'POST', {})
 }

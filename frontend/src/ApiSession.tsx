@@ -1,17 +1,20 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { getSession, signIn, signOut } from './study-client'
+import { getSession, register, signIn, signOut } from './study-client'
 import type { SessionUser } from './study-client'
 import { Brand } from './Brand'
 
 type Props = { onDemo?: () => void; children: (user: SessionUser, logout: () => Promise<void>) => ReactNode }
+type Mode = 'signin' | 'signup'
 
 /** Session state stays outside the workspace so signing out clears private UI state. */
 export function ApiSession({ onDemo, children }: Props) {
   const [user, setUser] = useState<SessionUser | null>(null)
   const [checking, setChecking] = useState(true)
+  const [mode, setMode] = useState<Mode>('signin')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -34,28 +37,62 @@ export function ApiSession({ onDemo, children }: Props) {
     finally { setBusy(false) }
   }
 
+  async function signUp() {
+    if (password !== confirm) { setError('Passwords do not match.'); return }
+    setBusy(true)
+    setError('')
+    try {
+      setUser(await register(username, password))
+      setPassword('')
+      setConfirm('')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Cannot create account.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function logout() {
     await signOut()
     setUser(null)
     setPassword('')
+    setConfirm('')
+    setMode('signin')
+  }
+
+  function switchMode(next: Mode) {
+    setMode(next)
+    setError('')
+    setPassword('')
+    setConfirm('')
   }
 
   if (user) return children(user, logout)
+
+  const signup = mode === 'signup'
   return <div className="session-page"><header className="app-header"><Brand /></header><main id="main" className="session-panel">
-    <h1>Sign in</h1>
+    <h1>{signup ? 'Create account' : 'Sign in'}</h1>
     <p>Your notes and practice quizzes, ready when you are.</p>
-    {checking ? <p role="status">Restoring your session…</p> : <form onSubmit={event => { event.preventDefault(); if (!busy) void login() }}>
+    {checking ? <p role="status">Restoring your session…</p> : <form onSubmit={event => { event.preventDefault(); if (!busy) void (signup ? signUp() : login()) }}>
       <label htmlFor="username">Username</label>
       <input id="username" autoComplete="username" maxLength={150} required value={username} onChange={event => setUsername(event.target.value)} />
       <label htmlFor="password">Password</label>
-      <input id="password" type="password" autoComplete="current-password" required value={password} onChange={event => setPassword(event.target.value)} />
-      <button className="button primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+      <input id="password" type="password" autoComplete={signup ? 'new-password' : 'current-password'} required value={password} onChange={event => setPassword(event.target.value)} />
+      {signup && <>
+        <label htmlFor="confirm">Confirm password</label>
+        <input id="confirm" type="password" autoComplete="new-password" required value={confirm} onChange={event => setConfirm(event.target.value)} />
+      </>}
+      <button className="button primary" disabled={busy}>{busy ? (signup ? 'Creating account…' : 'Signing in…') : (signup ? 'Create account' : 'Sign in')}</button>
     </form>}
     {error && <p className="error" role="alert">{error}</p>}
     {(error || onDemo) && <div className="header-actions">
       {error && <button className="button quiet" disabled={busy || checking} onClick={() => setAttempt(value => value + 1)}>Retry connection</button>}
       {onDemo && <button className="button secondary" onClick={onDemo}>Back to browser demo</button>}
     </div>}
-    <p className="session-help">Need an account? Contact your administrator.</p>
+    <p className="session-help">
+      {signup
+        ? <>Already have an account? <button type="button" className="button quiet" onClick={() => switchMode('signin')}>Sign in</button></>
+        : <>Need an account? <button type="button" className="button quiet" onClick={() => switchMode('signup')}>Create one</button></>}
+    </p>
   </main></div>
 }

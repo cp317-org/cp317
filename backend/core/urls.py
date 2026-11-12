@@ -6,6 +6,7 @@ urlpatterns = [
     path("health/", views.health, name="health"),
     path("auth/csrf/", auth_views.csrf, name="csrf"),
     path("auth/login/", auth_views.sign_in, name="login"),
+    path("auth/register/", auth_views.sign_up, name="register"),
     path("auth/me/", auth_views.me, name="me"),
     path("auth/logout/", auth_views.sign_out, name="logout"),
     path("notes/", views.NoteListCreateView.as_view(), name="notes"),

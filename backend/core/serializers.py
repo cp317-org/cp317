@@ -1,5 +1,8 @@
 import json
 
+from django.contrib.auth.models import User
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 
@@ -108,3 +111,24 @@ class QuizSerializer(QuizDraftSerializer, serializers.ModelSerializer):
 class LoginSerializer(serializers.Serializer):
     username = TextField(max_length=150)
     password = TextField(max_length=4096, write_only=True)
+
+
+class RegisterSerializer(serializers.Serializer):
+    username = TextField(max_length=150)
+    password = TextField(max_length=4096, write_only=True)
+
+    def validate_username(self, value):
+        value = value.strip()
+        if User.objects.filter(username__iexact=value).exists():
+            raise serializers.ValidationError("A user with that username already exists.")
+        return value
+
+    def validate_password(self, value):
+        try:
+            validate_password(value)
+        except ValidationError as exc:
+            raise serializers.ValidationError(list(exc.messages))
+        return value
+
+    def create(self, validated_data):
+        return User.objects.create_user(**validated_data)
