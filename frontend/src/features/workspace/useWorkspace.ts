@@ -88,7 +88,7 @@ export function useWorkspace(mode: Mode, onSignOut?: () => Promise<void>) {
       const note = await client.saveNote({ ...draft, title: draft.title.trim() })
       setNotes(current => [note, ...current.filter(item => item.id !== note.id)])
       setDraft(note)
-      setSaveStatus(mode === 'demo' ? 'Saved in this browser.' : 'Saved to the API.')
+      setSaveStatus(mode === 'demo' ? 'Saved in this browser.' : 'Saved to your account.')
     } catch (error) { setSaveError(errorMessage(error)) }
     finally { setSaving(false) }
   }

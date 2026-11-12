@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { getSession, register, signIn, signOut } from './study-client'
-import type { SessionUser } from './study-client'
-import { Brand } from './Brand'
+import { getSession, register, signIn, signOut } from '../shared/api/study-client'
+import type { SessionUser } from '../shared/api/study-client'
+import { Brand } from '../shared/components/Brand'
 
 type Props = { onDemo?: () => void; children: (user: SessionUser, logout: () => Promise<void>) => ReactNode }
 type Mode = 'signin' | 'signup'

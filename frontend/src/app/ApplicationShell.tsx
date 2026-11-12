@@ -22,14 +22,14 @@ export function ApplicationShell({ mode, onModeChange, username, onSignOut }: { 
         <div className="header-actions">
           {mode === 'api' && <HealthStatus />}
           {onSignOut && <><span className="text-muted">{username}</span><Button className="button quiet" disabled={saving} onClick={() => void logout()}>Sign out</Button></>}
-          <label className="mode-control"><span>Data source</span>
+          {import.meta.env.DEV && <label className="mode-control"><span>Data source</span>
             <select value={mode} disabled={saving} onChange={event => {
               if (canLeave()) onModeChange(event.target.value as Mode)
             }}>
               <option value="demo">Browser demo</option>
-              <option value="api">Backend API</option>
+              <option value="api">Account workspace</option>
             </select>
-          </label>
+          </label>}
         </div>
       </header>
       <div className="mode-banner" hidden={section !== 'workspace'}>
