@@ -4,7 +4,7 @@ CP317 web application for Markdown notes, AI study support, practice quizzes, co
 
 This project uses React, Vite, and TypeScript for the frontend; Django 5.2 and Django REST Framework for the backend; and PostgreSQL for data. The application supports account registration and sign-in, private notes and saved quizzes, persistent public/private communities, memberships, threaded discussions, reporting and moderation, and Markdown/PDF resource sharing. Gemini chat and quiz services run on the backend with validation, deadlines, and capacity limits.
 
-An earlier core release is [deployed on AWS](https://production.d3j5now5dnu5kv.amplifyapp.com). The Sprint 2 changes are being reviewed locally; this link does not establish that the new features are deployed. See [Sprint 2 readiness](documentation/sprint-2-readiness.md) for code evidence, validation, and the remaining cloud checks.
+An earlier core release is [deployed on AWS](https://production.d3j5now5dnu5kv.amplifyapp.com). The Sprint 2 changes are under review in [PR #13](https://github.com/cp317-org/cp317/pull/13); the live link does not establish that those features are deployed. See [Sprint 2 readiness](documentation/sprint-2-readiness.md) for code evidence, validation, and the remaining cloud checks.
 
 ## Try the frontend MVP
 
@@ -25,12 +25,12 @@ The frontend adds `react-markdown` to render Markdown safely without injecting H
 
 Install **Node.js 24** and **Docker with Compose v2**. Keep Docker running. Node packages and containers are installed locally; no VPS is needed to develop.
 
-Clone the repository and start the development branch:
+Clone the repository and start the Sprint 2 review branch. After PR #13 is merged, use the updated `develop` branch:
 
 ```sh
 git clone https://github.com/cp317-org/cp317.git
 cd cp317
-git switch develop
+git switch feature/sprint-2-readiness
 npm ci
 npm run dev
 ```
@@ -38,6 +38,16 @@ npm run dev
 Use the actual cloned directory name if it differs from `cp317`.
 
 The first start builds the containers, installs their dependencies, and creates an ignored `.env` from `.env.example` with random local Django and API-key encryption secrets. Later starts reuse them without changing existing configuration. Keep `.env` private; commit changes to `.env.example` when the team needs a new setting.
+
+| Your setup | What to run |
+| --- | --- |
+| Fresh local clone with a new database | `npm ci`, then `npm run dev`; local secrets are generated once. |
+| Existing local `.env` without an encryption-key setting | `npm run setup:keys`, then `npm run dev`. The setup checks for encrypted database records before adding a key and never replaces an existing assignment. |
+| Production | Supply the existing matching key through a private runtime file, or retain the private-environment method. Follow the [production key instructions](documentation/aws-handoff.md#production-key-delivery). |
+
+GitHub Actions secrets are available only to workflows that explicitly use them. They do not arrive in a clone or configure local Docker. The current CI uses disposable test configuration and needs no production key. Keep production secrets out of source, Docker build arguments, images and frontend variables; see [GitHub and Docker secret handling](documentation/aws-handoff.md#github-actions-secrets).
+
+If this clone will reuse an existing Docker database volume, restore its previous private `.env` or matching encryption key before starting. With `.env` missing, setup refuses to generate secrets when it finds the existing local `cp317` database volume. A fresh clone does not make encrypted records compatible with a new key.
 
 | Service | Local address |
 | --- | --- |
@@ -71,7 +81,7 @@ Choose **Account workspace**, then **Create one** on the sign-in page to registe
 
 Optional AI: set `GEMINI_MODEL` in the **repository-root `.env`** (beside `compose.yaml`), then recreate the backend with `docker compose up -d --force-recreate backend`. Signed-in students can save a personal Gemini key under **API keys** (`/keys`). An optional `GEMINI_API_KEY` supplies the server fallback only when a student has no saved key. No key is needed for notes, saved quizzes, communities, or file sharing. `GEMINI_TIMEOUT_SECONDS` defaults to 60; at most two provider operations run concurrently per backend process. Never put the key in a `VITE_` variable. See the [deployment and Gemini handoff](documentation/deployment.md).
 
-Existing local installations also need a unique `LOCAL_KEK_B64` before saving personal keys. Generate it once using the [private key setup instructions](documentation/aws-handoff.md#private-backend-configuration-and-preflight), preserve it across restarts, and keep a recovery copy separate from database backups. Never use a shared sample key or replace an existing key casually; encrypted records need their matching key.
+Existing local installations also need a unique `LOCAL_KEK_B64` before saving personal keys. Use `npm run setup:keys` to add the setting safely if absent. Keep `.env` owned by you with mode `0600` (`chmod 600 .env`). The helper starts the local database, builds the backend check image and reads the database without running migrations; the database remains running afterward. Existing assignments, including empty or placeholder values, are preserved for manual review. If the check finds encrypted records, recover their matching key instead of generating a replacement. Preserve the value across restarts and keep a recovery copy separate from database backups. The [key setup and recovery instructions](documentation/aws-handoff.md#private-backend-configuration-and-preflight) explain both local and production choices.
 
 Resources use private local files under `backend/media/` in development. Only metadata is stored in PostgreSQL. Uploads accept UTF-8 `.md` and PDF-signature `.pdf` files up to 10 MiB; downloads require access to the containing discussion. Production uses a private S3 bucket in `us-east-2`, configured separately as described in the [runbook](documentation/deployment.md#sprint-2-release-gates). Uploaded files are attachments and are not sent to Gemini.
 
@@ -103,6 +113,8 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for the Scrum workflow and Definition of
 Run `npm run check:release` with Node 24+, Python 3.12, and Docker. If `python3` is another version, set `CP317_CHECKS_PYTHON` to a Python 3.12 executable. It validates the application, production configuration, private-storage template, migrations, and backup recovery using disposable local services. It does not load production credentials or contact AWS/Gemini.
 
 After committing reviewed changes, run `npm run package:release`. The package contains the exact committed source, its frontend build, a checksum manifest, and the [AWS handoff](documentation/aws-handoff.md). The handoff provides private configuration, preflight, deployment, and two-account HTTP smoke commands. Live cloud acceptance remains separate.
+
+Production `deploy` also checks the candidate encryption key against every existing stored user-key record after the database starts, before backup, migrations or application updates. A wrong key, corrupt record or database error stops deployment without changing those records. Offline `preflight` remains a configuration check and cannot establish this database compatibility.
 
 ## Deployment boundary
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,6 +43,7 @@ const fs = require('node:fs');
 const command = process.argv.slice(2).join(' ');
 fs.appendFileSync(process.env.CP317_TEST_DOCKER_LOG, command + '\\n');
 if (command.includes('manage.py check_release') && process.env.CP317_TEST_FAIL_PREFLIGHT) process.exit(23);
+if (command.includes('manage.py check_key_storage') && process.env.CP317_TEST_FAIL_KEY_CHECK) process.exit(24);
 if (command.includes('pg_dump')) {
   if (command.includes('--format=custom')) {
     process.stdout.write(process.env.CP317_TEST_DUMP);
@@ -63,6 +64,7 @@ if (command.includes('pg_dump')) {
         PATH: `${root}${delimiter}${process.env.PATH}`,
         CP317_ENV_FILE: envFile,
         CP317_RELEASE: 'test',
+        CP317_KEK_FILE: '',
         CP317_BACKUP_DIR: backupDir,
         CP317_TEST_DOCKER_LOG: log,
         CP317_TEST_DUMP: dump,
@@ -95,6 +97,44 @@ test('invalid production configuration stops deployment before database changes'
     const calls = readFileSync(log, 'utf8');
     assert.match(calls, /manage.py check_release/);
     assert.doesNotMatch(calls, /up -d|manage.py migrate|pg_dump/);
+  });
+});
+
+test('private key files select the runtime secret overlay without exposing values', () => {
+  withFakeDocker(({ root, log, invoke }) => {
+    const key = join(root, 'key');
+    writeFileSync(key, 'private-fixture-key', { mode: 0o400 });
+    const result = invoke(['preflight'], { CP317_KEK_FILE: key });
+    assert.equal(result.status, 0, result.stderr);
+    const calls = readFileSync(log, 'utf8');
+    assert.match(calls, /-f .*compose\.secrets\.yaml.*manage.py check_release/);
+    assert.doesNotMatch(calls + result.stdout + result.stderr, /private-fixture-key/);
+  });
+});
+
+test('unsafe key file paths fail before Docker or database operations', () => {
+  withFakeDocker(({ root, invoke }) => {
+    const publicKey = join(root, 'public-key');
+    writeFileSync(publicKey, 'private-fixture-key', { mode: 0o644 });
+    chmodSync(publicKey, 0o644);
+    const linkedKey = join(root, 'linked-key');
+    symlinkSync(publicKey, linkedKey);
+    for (const key of ['relative-key', join(root, 'missing'), root, publicKey, linkedKey]) {
+      const result = invoke(['deploy'], { CP317_KEK_FILE: key });
+      assert.notEqual(result.status, 0);
+      assert.doesNotMatch(result.stdout + result.stderr, /private-fixture-key/);
+    }
+    assert.equal(readdirSync(root).includes('docker.log'), false);
+  });
+});
+
+test('a key incompatible with stored records stops before migrations and release', () => {
+  withFakeDocker(({ log, invoke }) => {
+    const result = invoke(['deploy'], { CP317_TEST_FAIL_KEY_CHECK: '1' });
+    assert.equal(result.status, 24, result.stderr);
+    const calls = readFileSync(log, 'utf8');
+    assert.match(calls, /manage.py check_key_storage/);
+    assert.doesNotMatch(calls, /manage.py migrate|pg_dump|psql|wait-timeout 180/);
   });
 });
 
@@ -175,6 +215,7 @@ esac
         CP317_ENV_FILE: envFile,
         CP317_RELEASE: 'test',
         CP317_TEST_DOCKER_LOG: log,
+        CP317_KEK_FILE: '',
       },
     });
     assert.equal(result.error, undefined);

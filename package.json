@@ -13,6 +13,8 @@
     "dev": "node scripts/dev.mjs",
     "dev:frontend": "npm run dev --workspace frontend --",
     "dev:down": "docker compose down",
+    "setup:keys": "node scripts/setup-keys.mjs",
+    "secrets:github": "node scripts/store-github-key.mjs",
     "build": "npm run build --workspace frontend",
     "typecheck": "npm run typecheck --workspace frontend",
     "test": "node --test scripts/*.test.mjs && npm test --workspace frontend",

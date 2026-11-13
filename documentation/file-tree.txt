@@ -19,6 +19,7 @@ cp317/
 |   |   |-- asgi.py
 |   |   |-- middleware.py
 |   |   |-- production.py
+|   |   |-- secret_settings.py
 |   |   |-- settings.py
 |   |   |-- urls.py
 |   |   `-- wsgi.py
@@ -26,6 +27,8 @@ cp317/
 |   |   |-- management/
 |   |   |   |-- commands/
 |   |   |   |   |-- __init__.py
+|   |   |   |   |-- check_key_storage.py
+|   |   |   |   |-- check_local_key_setup.py
 |   |   |   |   `-- check_release.py
 |   |   |   `-- __init__.py
 |   |   |-- migrations/
@@ -46,9 +49,12 @@ cp317/
 |   |   |-- test_ai_failures.py
 |   |   |-- test_api_keys.py
 |   |   |-- test_key_migrations.py
+|   |   |-- test_key_storage.py
+|   |   |-- test_local_key_setup.py
 |   |   |-- test_production.py
 |   |   |-- test_registration.py
 |   |   |-- test_release.py
+|   |   |-- test_secret_settings.py
 |   |   |-- test_study.py
 |   |   |-- tests.py
 |   |   |-- throttles.py
@@ -220,8 +226,13 @@ cp317/
 |   |-- package-release.py
 |   |-- production.sh
 |   |-- production.test.mjs
+|   |-- setup-keys.mjs
+|   |-- setup-keys.test.mjs
 |   |-- smoke-deployment.py
+|   |-- store-github-key.mjs
+|   |-- store-github-key.test.mjs
 |   |-- test-backup.sh
+|   |-- test-secret-mount.sh
 |   |-- test_package_release.py
 |   |-- test_production.py
 |   `-- test_smoke_deployment.py
@@ -233,6 +244,7 @@ cp317/
 |-- README.md
 |-- amplify.yml
 |-- compose.production.yaml
+|-- compose.secrets.yaml
 |-- compose.yaml
 |-- package-lock.json
 `-- package.json

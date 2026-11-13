@@ -12,6 +12,7 @@ Start with local review and the checks below. The remaining operator work is to 
 | [`infra/study-resources.guard`](../infra/study-resources.guard) | Retained security checks for region, privacy, encryption, retention and permission scope. |
 | [`scripts/check-infrastructure.sh`](../scripts/check-infrastructure.sh) | Offline schema/security validation and deliberate unsafe-mutation checks. |
 | [`infra/production.env.example`](../infra/production.env.example) | Required backend configuration names; contains no usable credentials. |
+| [`compose.secrets.yaml`](../compose.secrets.yaml) | Optional backend-only runtime key-file mount, selected by `CP317_KEK_FILE`. |
 | `python manage.py check_release` | Offline production configuration check; always requires the application encryption key. `--require-ai` also requires a Gemini model. It cannot inspect user-key availability or establish credential validity. |
 | `bash scripts/check-release.sh` | Local checks using disposable databases and services. |
 | `python3 scripts/package-release.py` | Packages clean committed source, frontend build and checksum manifest under `output/release`; does not deploy. |
@@ -79,7 +80,7 @@ The waiter above is for initial creation; use `stack-update-complete` for a late
 
 ## Private backend configuration and preflight
 
-**Production secret-management gate:** use an approved managed secret store, such as AWS Secrets Manager in `us-east-2`, as the source of truth for the stable application encryption key, database/Django secrets and any server Gemini fallback. Grant the deployment/runtime identity access only to the required secrets, and have the approved deployment process retrieve and inject them without exposing values in logs. The current app reads `LOCAL_KEK_B64` and other values from its environment; this repository does **not** provision Secrets Manager, retrieve secrets from it, or implement a direct KMS wrapping adapter. The private environment file below is the current delivery mechanism, not a claim that managed secret storage is already implemented. Local `.env` generation is a development convenience. See [AWS Secrets Manager guidance](https://docs.aws.amazon.com/secretsmanager/latest/userguide/best-practices.html) and [OWASP secrets management](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html).
+**Production secret-management gate:** use an approved managed secret store, such as AWS Secrets Manager in `us-east-2`, as the source of truth for the stable application encryption key, database/Django secrets and any server Gemini fallback. Grant the deployment/runtime identity access only to the required secrets, and have the approved deployment process retrieve and inject them without exposing values in logs. The app accepts the encryption key from `LOCAL_KEK_B64` or a runtime file selected by `LOCAL_KEK_B64_FILE`; this repository does **not** provision Secrets Manager, retrieve secrets from it, or implement a direct KMS wrapping adapter. Private environment/runtime-file delivery is implemented locally; managed storage remains an operator gate. Local `.env` generation is a development convenience. See [AWS Secrets Manager guidance](https://docs.aws.amazon.com/secretsmanager/latest/userguide/best-practices.html) and [OWASP secrets management](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html).
 
 Direct KMS wrapping can be considered in a later hardening increment; it is not required to finish this sprint. Moving the existing key into a managed store does not rotate it, and rotating its value still requires rewrapping existing records. Confirm project support and [Secrets Manager storage/API costs](https://aws.amazon.com/secrets-manager/pricing/) before provisioning. Whether the product requires users to bring their own Gemini key remains a product decision; the integrated user-key feature is preserved.
 
@@ -90,6 +91,7 @@ RESOURCE_STORAGE_BACKEND=s3
 S3_BUCKET_NAME=STACK_RESOURCE_BUCKET_NAME
 AWS_REGION=us-east-2
 LOCAL_KEK_B64=REPLACE_WITH_PRIVATE_GENERATED_KEY
+LOCAL_KEK_B64_FILE=
 GEMINI_API_KEY=
 GEMINI_MODEL=
 GEMINI_TIMEOUT_SECONDS=60
@@ -97,7 +99,9 @@ GEMINI_TIMEOUT_SECONDS=60
 
 `LOCAL_KEK_B64` is the application's key-encryption key: URL-safe base64 encoding of **32 cryptographically random bytes**. It protects the encrypted Gemini keys stored for users. It is a local application secret; no AWS KMS resource is created or implied. Generate it once per environment and preserve it across releases and restores. Never use a test fixture, shared example, or another environment's key in production.
 
-For a new environment only, this command writes a new key to a private file without printing it and refuses to overwrite an existing file. Replace `/private/path` with an existing protected directory; do not run this as routine release setup:
+Before creating any production key, determine whether the database already contains encrypted user keys. If it does, recover the matching encryption key. No production key was uploaded to GitHub or replaced during this preparation; the existing database/key relationship must be confirmed first.
+
+For a new environment with no encrypted records only, this command writes a new raw key to a private file without printing it and refuses to overwrite an existing file. Replace `/private/path` with an existing protected directory; do not run this as routine release setup:
 
 ```sh
 python3 - <<'PY'
@@ -105,17 +109,56 @@ import base64
 import os
 import secrets
 
-path = '/private/path/cp317-kek.env'
+path = '/private/path/local_kek'
 descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
 with os.fdopen(descriptor, 'w') as output:
     value = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode('ascii')
-    output.write(f'LOCAL_KEK_B64={value}\n')
+    output.write(value + '\n')
 PY
 ```
 
-Transfer that value into the private backend environment using a trusted editor. Do not print it, paste it into chat/issues, or record it in terminal output. Keep a protected backup separately from the database dump and release archive, with access restricted to recovery operators. Database ciphertext needs its matching encryption key after restore. Losing or replacing the key makes existing stored Gemini keys unreadable; a newly generated key does not repair them. There is no automated key-rewrap/rotation procedure in this release, so do not rotate the value without a reviewed rewrap and recovery plan.
+Use that raw file for runtime-file delivery, or transfer its value into the private backend environment using a trusted editor. Do not print it, paste it into chat/issues, or record it in terminal output. Keep a protected backup separately from the database dump and release archive, with access restricted to recovery operators. Database ciphertext needs its matching encryption key after restore. Losing or replacing the key makes existing stored Gemini keys unreadable; a newly generated key does not repair them. There is no automated key-rewrap/rotation procedure in this release, so do not rotate the value without a reviewed rewrap and recovery plan.
 
-For local development, `npm run dev` generates the placeholder in `.env.example` only when creating a new `.env`. Existing `.env` files are preserved. Existing setups must generate and configure this key once if absent, then retain it; never replace an existing valid key just to follow the setup instructions.
+For local development, `npm run dev` generates secrets only when creating a new `.env`. If that file is missing but the standard local `cp317` database volume already exists, startup/setup stops before generating secrets; recover the previous environment instead. A failed Docker inventory also stops the operation.
+
+Run `npm run setup:keys` for an existing local `.env` with no encryption-key assignment. The file must be regular, owned by the invoking user and private (`chmod 600 .env`). The helper uses a local Docker socket, starts only the development database, builds the backend check image, and performs a read-only database check without migrations or an application server. Production settings, database errors or existing encrypted records stop the append. It never replaces existing inline/file assignments, including empty or placeholder values, and respects inherited shell key settings; those need deliberate manual review.
+
+The database remains running after the check. Run `npm run dev` afterward to start/recreate the application with the key. A leftover `.env.key-setup.lock` must be removed only after confirming no setup process is running. Keep local secrets private; sharing a repository does not require sharing encryption keys or database volumes.
+
+### Production key delivery
+
+Choose one method for the same stable key. The recommended file method keeps its value out of the container environment:
+
+1. Store the **existing matching raw key** at `/etc/cp317/secrets/local_kek`, outside Git and release archives. The file contains only base64 text and an optional newline, not `LOCAL_KEK_B64=...`.
+2. On the Linux server, keep the parent directory root-owned with mode `0700`. Give the key file to the backend's pinned UID `1000` with mode `0400` or `0600`. The Docker daemon mounts the protected source file; the backend process must be able to read the mounted file.
+3. Pass the non-secret absolute host path as `CP317_KEK_FILE` on every production command. The script automatically adds `compose.secrets.yaml`, mounts the secret only into the backend at `/run/secrets/local_kek`, sets `LOCAL_KEK_B64_FILE` and clears the inline `LOCAL_KEK_B64` value.
+
+```sh
+sudo env CP317_RELEASE=REVIEWED_SHORT_SHA CP317_ENV_FILE=/etc/cp317/production.env \
+  CP317_KEK_FILE=/etc/cp317/secrets/local_kek ./scripts/production.sh preflight
+```
+
+Preflight rejects relative, missing, symlinked or permissive source files before building or touching the database. Use the same `CP317_KEK_FILE` for `deploy`, `backup`, `restore-check` and `status`; an approved server wrapper can export this non-secret path consistently. The source file must remain available for later container recreation. Recreate the backend after an intentional change in delivery method, preserving the exact key value.
+
+Compose file secrets are runtime bind mounts, not a managed secret vault. Host file ownership/mode determine access; `uid`, `gid` and `mode` entries in Compose do not repair permissions for a file-backed secret. See [Docker secret delivery](https://docs.docker.com/compose/how-tos/use-secrets/) and [file-backed permission limits](https://docs.docker.com/reference/compose-file/services/#secrets). Do not put this key in a Dockerfile, build argument, image layer or frontend build.
+
+Existing environment-only deployments remain supported: leave `CP317_KEK_FILE` unset, retain the matching `LOCAL_KEK_B64` in the private `production.env`, and leave `LOCAL_KEK_B64_FILE` blank. Direct configuration of both a nonblank value and a file is rejected. The runtime overlay handles that choice explicitly by clearing the inline value.
+
+### GitHub Actions secrets
+
+GitHub secrets are inputs for authorized Actions workflows. They are not tracked files, are not downloaded by `git clone`, and do not automatically populate a developer's `.env`, Docker containers or Amplify settings. The current CI uses disposable test data and needs no production secret. There is no deployment workflow that retrieves/injects the production encryption key in this repository. See [GitHub's workflow-secret documentation](https://docs.github.com/en/actions/security-for-github-actions/security-guides/using-secrets-in-github-actions).
+
+If the team later adds an approved deployment workflow, first configure the `staging` or `production` GitHub environment manually and review its protection rules and secret access. Only after confirming the existing database's matching key, an authorized operator can use the helper with that **existing raw file**:
+
+```sh
+npm run secrets:github -- --environment production --key-file /private/path/existing-local-kek
+```
+
+The helper uses the existing authenticated `gh` session, requires the environment to exist, validates the private raw 32-byte base64 key, and checks secret names before uploading. It refuses an already-listed `LOCAL_KEK_B64` and sends the value through standard input without printing it or putting it in command arguments. Run **one operator at a time**: the metadata check and GitHub's upsert are separate operations, not an atomic create-only guarantee. Key replacement/rotation requires a separate reviewed process.
+
+No real key upload was run during this preparation. The helper does not create environments, configure protection rules, deploy, or make a workflow consume the secret. An approved deployment workflow must still explicitly retrieve/inject the runtime file. Never make production secrets available to untrusted pull-request code or upload a newly generated key just to fill an empty GitHub field.
+
+### AI configuration and release preflight
 
 AI requests prefer the signed-in user's stored Gemini key. `GEMINI_API_KEY` is an optional, explicit server fallback **only when that user has no stored key**. An unreadable or corrupt stored key returns a safe `503`; it does not silently switch to the fallback. `GEMINI_MODEL` is required for both paths. Neither the user's key nor the encryption key belongs in `VITE_*`, an Amplify frontend setting, source control, or a browser bundle.
 
@@ -125,10 +168,12 @@ From the new reviewed release directory, run preflight before deployment:
 
 ```sh
 sudo env CP317_RELEASE=REVIEWED_SHORT_SHA CP317_ENV_FILE=/etc/cp317/production.env \
-  ./scripts/production.sh preflight
+  CP317_KEK_FILE=/etc/cp317/secrets/local_kek ./scripts/production.sh preflight
 ```
 
-`deploy` repeats preflight before database changes. The offline check always requires a valid `LOCAL_KEK_B64`, even if AI is not yet enabled. `preflight --require-ai` additionally requires `GEMINI_MODEL`; it cannot check whether a user has saved a usable Gemini key. It catches missing/placeholder configuration and selected-Region/storage mistakes, but does not query the database or prove cloud credentials, a bucket connection or a live provider call. Migration preconditions independently check existing usernames and report targets. Back up before migrations, preserve database/certificate volumes, and use the [release procedure](deployment.md#release-an-update). A frontend push can trigger Amplify automatically, so release a compatible backend first and verify exact frontend/backend commits.
+Omit `CP317_KEK_FILE` only when deliberately retaining environment-only key delivery. `deploy` repeats preflight before database changes. The offline check always requires a valid encryption key from the selected source, even if AI is not yet enabled. `preflight --require-ai` additionally requires `GEMINI_MODEL`; it cannot check whether a user has saved a usable Gemini key. It catches missing/placeholder configuration and selected-Region/storage mistakes, but does not query the database or prove cloud credentials, a bucket connection or a live provider call. Migration preconditions independently check existing usernames and report targets. Back up before migrations, preserve database/certificate volumes, and use the [release procedure](deployment.md#release-an-update). A frontend push can trigger Amplify automatically, so release a compatible backend first and verify exact frontend/backend commits.
+
+**Existing-key compatibility gate:** after starting the database, `production.sh deploy` runs `python manage.py check_key_storage` with the candidate runtime configuration, before the backup/schema check, migrations or application service update. It reads every existing `UserAPI` record and verifies decryption with that key. A wrong key, corrupt envelope or database error stops deployment; an older schema without the key table is allowed. The command writes no records and prints no keys or decrypted values. Passing offline preflight alone is insufficient: a correctly formatted replacement key can still be incompatible with stored ciphertext. This gate does not rotate or rewrap keys.
 
 The corrected `forums/0004_group_visibility_and_tags.py` migrates legacy groups to private. Editing this migration is appropriate only because this branch is unreleased. If any database already applied the earlier public-default `0004`, stop for a reviewed visibility-remediation plan; do not fake or rerun the migration. Record the existing migration state before release.
 

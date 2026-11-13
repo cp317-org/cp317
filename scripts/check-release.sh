@@ -68,6 +68,7 @@ done
 [[ $ready == true ]] || { printf 'Disposable PostgreSQL did not become ready.\n' >&2; exit 1; }
 docker build -t "$tag" backend
 image_created=true
+CP317_TEST_IMAGE="$tag" bash scripts/test-secret-mount.sh
 docker run --rm --network "$tag" --env-file "$test_dir/test.env" \
     -e CP317_DISPOSABLE_TESTS=1 -e PYTHONPATH=/app/backend \
     -v "$PWD/scripts:/checks:ro" "$tag" sh -ec '

@@ -7,6 +7,10 @@ export CP317_ENV_FILE=${CP317_ENV_FILE:-/etc/cp317/production.env}
 export CP317_RELEASE=${CP317_RELEASE:-local}
 backup_dir=${CP317_BACKUP_DIR:-/var/backups/cp317}
 compose=(docker compose --env-file "$CP317_ENV_FILE" -f "$repo_root/compose.production.yaml")
+if [[ -n ${CP317_KEK_FILE:-} ]]; then
+    export CP317_KEK_FILE
+    compose+=(-f "$repo_root/compose.secrets.yaml")
+fi
 scratch_db=
 partial_backup=
 
@@ -110,6 +114,17 @@ preflight() {
         printf 'Production environment file must have mode 0600 or 0400.\n' >&2
         return 1
     fi
+    if [[ -n ${CP317_KEK_FILE:-} ]]; then
+        if [[ $CP317_KEK_FILE != /* || ! -f $CP317_KEK_FILE || -L $CP317_KEK_FILE ]]; then
+            printf 'CP317_KEK_FILE must be an absolute path to a regular, non-symlink key file.\n' >&2
+            return 1
+        fi
+        mode=$(stat -c '%a' "$CP317_KEK_FILE" 2>/dev/null || stat -f '%Lp' "$CP317_KEK_FILE")
+        if [[ $mode != 600 && $mode != 400 ]]; then
+            printf 'The encryption key file must have mode 0600 or 0400 and be readable by backend UID 1000.\n' >&2
+            return 1
+        fi
+    fi
     "${compose[@]}" build backend
     "${compose[@]}" run --rm --no-deps backend python manage.py check_release "$@"
 }
@@ -130,6 +145,7 @@ case ${1:-} in
     deploy)
         preflight
         "${compose[@]}" up -d --wait --wait-timeout 120 db
+        "${compose[@]}" run --rm --no-deps backend python manage.py check_key_storage
         schema_exists=$(db_sql "SELECT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public');")
         if [[ $schema_exists == t ]]; then
             backup_database
