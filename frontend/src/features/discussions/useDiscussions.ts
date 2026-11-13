@@ -1,49 +1,101 @@
-import { useState } from 'react'
-import { initialPosts } from './data'
-import type { Post, PostInput } from './types'
+import { useEffect, useState } from 'react'
+import { createForumComment, createForumPost, listForumComments, listForumPosts } from '../../shared/api/forum-client'
+import type { ForumCommentRecord, ForumPostRecord } from '../../shared/api/forum-client'
+import type { Post, PostInput, Reply } from './types'
 
-/** Owns discussion data and interactions; lifetime is controlled by the app shell. */
-export function useDiscussions(username?: string) {
-  const [posts, setPosts] = useState<Post[]>(initialPosts)
+function mapReply(comment: ForumCommentRecord): Reply {
+  return {
+    id: comment.id, author: comment.owner_username, body: comment.content,
+    date: comment.created_at, reportable: true,
+  }
+}
+
+function mapPost(record: ForumPostRecord): Post {
+  return {
+    id: record.id, author: record.owner_username, title: record.title, body: record.content,
+    category: record.category, course: record.course, communityId: '', tags: record.tags,
+    date: record.created_at, replies: record.replies.map(mapReply), reportable: true,
+  }
+}
+
+/** Loads and writes shared forum content through the authenticated API only. */
+export function useDiscussions(active = true) {
+  const [posts, setPosts] = useState<Post[]>([])
   const [filter, setFilter] = useState('All Discussions')
-  const [sort, setSort] = useState('Recent')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [revision, setRevision] = useState(0)
+  const [commentsLoading, setCommentsLoading] = useState(false)
+  const [commentsError, setCommentsError] = useState('')
+
+  useEffect(() => {
+    if (!active) return
+    let mounted = true
+    setLoading(true)
+    setError('')
+    void listForumPosts().then(items => {
+      if (mounted) {
+        const loaded = items.map(mapPost)
+        setPosts(current => {
+          const loadedIds = new Set(loaded.map(item => item.id))
+          return [...current.filter(item => !loadedIds.has(item.id)), ...loaded]
+        })
+      }
+    }).catch(reason => {
+      if (mounted) setError(reason instanceof Error ? reason.message : 'Could not load discussions.')
+    }).finally(() => {
+      if (mounted) setLoading(false)
+    })
+    return () => { mounted = false }
+  }, [active, revision])
+
+  function retry() {
+    setRevision(value => value + 1)
+  }
 
   function updatePost(id: string, update: (post: Post) => Post) {
     setPosts(current => current.map(post => post.id === id ? update(post) : post))
   }
 
-  function createPost(input: PostInput) {
-    const post: Post = {
-      ...input, id: crypto.randomUUID(), author: username || 'You',
-      date: new Date().toISOString(), likes: 0, liked: false, replies: [],
-    }
-    setPosts(current => [post, ...current])
+  async function createPost(input: PostInput) {
+    const saved = await createForumPost({
+      title: input.title.trim(), content: input.body.trim(), category: input.category,
+      course: input.course.trim(), tags: input.tags,
+    })
+    const post = mapPost(saved)
+    setError('')
+    setPosts(current => [post, ...current.filter(item => item.id !== post.id)])
     return post
   }
 
-  function likePost(id: string) {
-    updatePost(id, post => ({ ...post, liked: !post.liked, likes: post.likes + (post.liked ? -1 : 1) }))
+  async function respond(id: string, body: string) {
+    const saved = await createForumComment(id, body.trim())
+    const reply = mapReply(saved)
+    setCommentsError('')
+    updatePost(id, post => ({ ...post, replies: [...post.replies, reply] }))
+    return reply
   }
 
-  function respond(id: string, body: string) {
-    updatePost(id, post => ({
-      ...post,
-      replies: [...post.replies, {
-        id: crypto.randomUUID(), author: username || 'You', body,
-        date: new Date().toISOString(), likes: 0, liked: false,
-      }],
-    }))
+  async function loadComments(postId: string) {
+    setCommentsLoading(true)
+    setCommentsError('')
+    try {
+      const comments = await listForumComments(postId)
+      updatePost(postId, post => {
+        const loaded = comments.map(mapReply)
+        const loadedIds = new Set(loaded.map(comment => comment.id))
+        return { ...post, replies: [...loaded, ...post.replies.filter(reply => !loadedIds.has(reply.id))] }
+      })
+    } catch (reason) {
+      setCommentsError(reason instanceof Error ? reason.message : 'Could not load responses.')
+    } finally {
+      setCommentsLoading(false)
+    }
   }
 
-  function likeReply(postId: string, replyId: string) {
-    updatePost(postId, post => ({
-      ...post,
-      replies: post.replies.map(reply => reply.id === replyId
-        ? { ...reply, liked: !reply.liked, likes: reply.likes + (reply.liked ? -1 : 1) }
-        : reply),
-    }))
+  return {
+    posts, filter, setFilter, loading, error, retry, createPost,
+    respond, loadComments, commentsLoading, commentsError,
   }
-
-  return { posts, filter, setFilter, sort, setSort, createPost, likePost, respond, likeReply }
 }
 export type DiscussionsModel = ReturnType<typeof useDiscussions>

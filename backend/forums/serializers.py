@@ -24,6 +24,7 @@ class GroupMembershipSerializer(serializers.ModelSerializer):
 
 class CommentSerializer(serializers.ModelSerializer):
     owner_username = serializers.ReadOnlyField(source="owner.username")
+    forum = serializers.UUIDField(source="forum_id", read_only=True)
 
     class Meta:
         model = Comment
@@ -32,23 +33,51 @@ class CommentSerializer(serializers.ModelSerializer):
 
 
 class ForumSerializer(serializers.ModelSerializer):
+    content = serializers.CharField(max_length=20000, trim_whitespace=True)
     owner_username = serializers.ReadOnlyField(source="owner.username")
-    group_name = serializers.ReadOnlyField(source="group.name")
-    comment_count = serializers.IntegerField(source="comments.count", read_only=True)
+    group_name = serializers.CharField(source="group.name", read_only=True, allow_null=True)
+    group = serializers.UUIDField(source="group_id", read_only=True, allow_null=True)
+    comment_count = serializers.SerializerMethodField()
+    replies = serializers.SerializerMethodField()
+    tags = serializers.ListField(
+        child=serializers.CharField(max_length=50, allow_blank=False, trim_whitespace=True),
+        required=False,
+        max_length=10,
+    )
 
     class Meta:
         model = Forum
-        fields = ["id", "title", "content", "owner_username", "group", "group_name", "is_removed", "comment_count", "created_at", "updated_at"]
-        read_only_fields = ["id", "is_removed", "created_at", "updated_at"]
+        fields = ["id", "title", "content", "category", "course", "tags", "owner_username", "group", "group_name", "is_removed", "comment_count", "replies", "created_at", "updated_at"]
+        read_only_fields = ["id", "owner_username", "group", "group_name", "is_removed", "comment_count", "replies", "created_at", "updated_at"]
+
+    def get_replies(self, obj):
+        comments = getattr(obj, "visible_comments", None)
+        if comments is None:
+            comments = obj.comments.filter(is_removed=False).select_related("owner", "forum")
+        return CommentSerializer(comments, many=True).data
+
+    def get_comment_count(self, obj):
+        comments = getattr(obj, "visible_comments", None)
+        if comments is not None:
+            return len(comments)
+        return obj.comments.filter(is_removed=False).count()
+
+    def validate(self, attrs):
+        category = attrs.get("category", Forum.Category.GENERAL)
+        course = attrs.get("course", "")
+        if category == Forum.Category.QUESTION and not course.strip():
+            raise serializers.ValidationError({"course": "Enter a course or subject for a study question."})
+        return attrs
 
 
 class ReportSerializer(serializers.ModelSerializer):
+    reporter = serializers.CharField(source="reporter_id", read_only=True)
     reporter_username = serializers.ReadOnlyField(source="reporter.username")
 
     class Meta:
         model = Report
-        fields = ["id", "reporter_username", "forum", "comment", "reason", "is_resolved", "created_at"]
-        read_only_fields = ["id", "is_resolved", "created_at"]
+        fields = ["id", "reporter", "reporter_username", "forum", "comment", "reason", "is_resolved", "created_at"]
+        read_only_fields = ["id", "reporter", "reporter_username", "is_resolved", "created_at"]
 
     def validate(self, data):
         forum = data.get("forum")

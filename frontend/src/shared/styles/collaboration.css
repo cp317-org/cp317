@@ -8,7 +8,6 @@
 .community-title { justify-content: space-between; gap: var(--space-5); margin-bottom: 20px; }
 .community-title h1 { font-size: var(--font-title); margin: 0; font-weight: 600; letter-spacing: -.6px; }
 .community-title p { margin: 6px 0 0; }
-.community-demo { font-size: var(--font-small); color: var(--muted); padding: 10px 14px; background: var(--sidebar); border-radius: var(--radius-button); margin: 0 0 24px; }
 .community-toolbar { justify-content: space-between; margin: 24px 0 16px; }
 .community-search { flex: 1; min-width: 180px; max-width: 640px; }
 .community-hub input, .community-hub select, .community-form input, .community-form select, .community-form textarea { border: 1px solid var(--control); border-radius: var(--radius); background: var(--paper); padding: 10px 12px; min-height: 44px; max-width: 100%; }
@@ -39,6 +38,14 @@
 .post-actions .button { min-height: 36px; padding: 6px 10px; font-size: 13px; }
 .post-actions .button:first-child { border-color: var(--line); }
 .post-actions .button[aria-pressed='true'], .post-response .button[aria-pressed='true'] { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-dark); }
+.post-report-action { margin-top: 8px; }
+.report-unavailable { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.report-unavailable > span { font-size: var(--font-small); }
+.report-trigger { min-height: 32px; padding: 4px 8px; font-size: var(--font-small); }
+.report-form > p { margin: 0; }
+.report-form .error { margin: 0; }
+.report-confirmation { display: grid; gap: var(--space-5); margin-top: 24px; }
+.report-confirmation p { margin: 0; }
 .community-list { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-5); }
 .community-list > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 .community-card { display: flex; flex-direction: column; padding: var(--space-6); border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--paper); }
@@ -99,5 +106,4 @@
   .discussion-post .discussion-detail-title { font-size: 22px; }
   .community-modal { padding: var(--space-5); }
   .community-card-footer { gap: var(--space-2); }
-  .community-demo { padding: 10px 12px; margin-bottom: 16px; }
 }

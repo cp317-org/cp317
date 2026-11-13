@@ -37,11 +37,19 @@ class GroupMembership(models.Model):
 
 
 class Forum(models.Model):
+    class Category(models.TextChoices):
+        GENERAL = "General Discussion", "General Discussion"
+        QUESTION = "Study Question", "Study Question"
+        RESOURCE = "Resource Sharing", "Resource Sharing"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="forums")
     group = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="forums", null=True, blank=True)
     title = models.CharField(max_length=200)
     content = models.TextField()
+    category = models.CharField(max_length=32, choices=Category.choices, default=Category.GENERAL)
+    course = models.CharField(max_length=100, blank=True)
+    tags = models.JSONField(default=list, blank=True)
     is_removed = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -39,7 +39,9 @@ export function ApplicationShell({ mode, onModeChange, username, onSignOut }: { 
           : 'Your workspace · Notes and saved quizzes are private to your account.'}
       </div>
 
-      <div hidden={section === 'workspace'}><CollaborationRoutes active={section !== 'workspace'} section={section === 'communities' ? 'communities' : 'discussions'} username={username} /></div>
+      <div hidden={section === 'workspace'}>{section !== 'workspace' && (mode === 'api' && username
+        ? <CollaborationRoutes active section={section === 'communities' ? 'communities' : 'discussions'} username={username} />
+        : <main id="main" tabIndex={-1} className="community-hub"><h1>Sign in to access shared discussions</h1><p className="text-muted">Forum posts and responses are shared through the account workspace.</p><Button className="button primary" onClick={() => onModeChange('api')}>Switch to account workspace</Button></main>)}</div>
       <WorkspacePage model={workspace} mode={mode} active={section === 'workspace'} />
     </div>
   )

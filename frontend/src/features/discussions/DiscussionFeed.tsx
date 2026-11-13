@@ -9,16 +9,17 @@ type Props = {
   communities: Community[]
   search: string
   communityId?: string
+  currentUsername?: string
   openPost: (id: string) => void
   openCommunity: (id: string) => void
 }
 
-export function DiscussionFeed({ model, communities, search, communityId, openPost, openCommunity }: Props) {
-  const { posts, filter, setFilter, sort, likePost } = model
-  const visiblePosts = selectDiscussions(posts, communities, search, filter, sort, communityId)
+export function DiscussionFeed({ model, communities, search, communityId, currentUsername, openPost, openCommunity }: Props) {
+  const { posts, filter, setFilter } = model
+  const visiblePosts = selectDiscussions(posts, communities, search, filter, communityId)
   return <>
     <div className="discussion-filters" aria-label="Filter discussions">
-      {['All Discussions', 'Study Question', 'General Discussion', 'Resource Sharing', 'My Communities'].map(value => (
+      {['All Discussions', 'Study Question', 'General Discussion', 'Resource Sharing'].map(value => (
         <Button className="button quiet" aria-pressed={filter === value} key={value} onClick={() => setFilter(value)}>{value}</Button>
       ))}
     </div>
@@ -27,10 +28,10 @@ export function DiscussionFeed({ model, communities, search, communityId, openPo
       {visiblePosts.map(post => <DiscussionPost
         key={post.id}
         post={post}
+        currentUsername={currentUsername}
         community={communities.find(community => community.id === post.communityId)}
         open={() => openPost(post.id)}
         openCommunity={() => openCommunity(post.communityId)}
-        like={() => likePost(post.id)}
       />)}
       {!visiblePosts.length && <p className="empty-state">No discussions here yet. Try another filter or start a post.</p>}
     </div>

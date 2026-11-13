@@ -8,7 +8,7 @@ export function CommunityPage({ community, join, children }: { community: Commun
   return <>
     <CommunityCard community={community} join={join} />
     {restricted
-      ? <p className="empty-state">This is a private community. Only members can view its discussions. Membership requests are not available in this preview.</p>
+      ? <p className="empty-state">This is a private community. Only members can view its discussions. Membership requests are not available.</p>
       : children}
   </>
 }

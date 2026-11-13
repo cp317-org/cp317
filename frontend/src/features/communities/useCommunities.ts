@@ -1,9 +1,8 @@
 import { useState } from 'react'
-import { initialCommunities } from './data'
 import type { Community, CommunityInput } from './types'
 
 export function useCommunities() {
-  const [communities, setCommunities] = useState<Community[]>(initialCommunities)
+  const [communities, setCommunities] = useState<Community[]>([])
   const [filter, setFilter] = useState('All communities')
 
   function toggleMembership(id: string) {

@@ -9,7 +9,7 @@ type Props = { active?: boolean; section: 'discussions' | 'communities'; usernam
 /** Preserves the existing state-based navigation; feature modules own their data and UI. */
 export function CollaborationRoutes({ section, username, active = true }: Props) {
   const Heading = active ? 'h1' : 'h2'
-  const discussions = useDiscussions(username)
+  const discussions = useDiscussions(active)
   const communities = useCommunities()
   const [selectedPost, setSelectedPost] = useState('')
   const [selectedCommunity, setSelectedCommunity] = useState('')
@@ -38,6 +38,7 @@ export function CollaborationRoutes({ section, username, active = true }: Props)
 
   const feed = <DiscussionsPage model={discussions} communities={communities.communities}
     search={search} onSearch={setSearch} section={section} communityId={community?.id}
+    currentUsername={username} loading={discussions.loading} error={discussions.error} retry={discussions.retry}
     openPost={setSelectedPost} openCommunity={openCommunity} />
 
   return <main id={active ? 'main' : undefined} tabIndex={-1} className="community-hub">
@@ -54,20 +55,19 @@ export function CollaborationRoutes({ section, username, active = true }: Props)
         </>}
       </div>
     </div>
-    <p className="community-demo">Community preview · Sample data. Changes reset on reload.</p>
     {(post || community) && <Button className="button quiet" onClick={() => {
       if (post) setSelectedPost('')
       else setSelectedCommunity('')
       setSearch('')
     }}>← Back to {post && community ? community.name : section}</Button>}
 
-    {post ? <DiscussionPage post={post} community={communities.communities.find(item => item.id === post.communityId)} model={discussions} openCommunity={openCommunity} />
+    {post ? <DiscussionPage post={post} community={communities.communities.find(item => item.id === post.communityId)} model={discussions} openCommunity={openCommunity} currentUsername={username} />
       : community ? <CommunityPage community={community} join={() => communities.toggleMembership(community.id)}>{feed}</CommunityPage>
         : section === 'communities' ? <CommunitiesPage model={communities} search={search} onSearch={setSearch} openCommunity={openCommunity} />
           : feed}
 
-    {(modal === 'post' || modal === 'question') && <CreatePostModal question={modal === 'question'} communityId={community?.id ?? ''} communities={communities.communities} close={() => setModal(null)} submit={input => {
-      const created = discussions.createPost(input)
+    {(modal === 'post' || modal === 'question') && <CreatePostModal question={modal === 'question'} close={() => setModal(null)} submit={async input => {
+      const created = await discussions.createPost(input)
       setSelectedCommunity('')
       setSelectedPost(created.id)
       setModal(null)

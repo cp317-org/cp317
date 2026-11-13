@@ -5,7 +5,7 @@ type Props = {
   placeholder: string
   search: string
   onSearch: (search: string) => void
-  children: ReactNode
+  children?: ReactNode
 }
 
 export function SearchToolbar({ section, placeholder, search, onSearch, children }: Props) {
