@@ -37,7 +37,7 @@ npm run dev
 
 Use the actual cloned directory name if it differs from `cp317`.
 
-The first start builds the containers, installs their dependencies, and creates an ignored `.env` from `.env.example` with a random local Django secret. Later starts reuse it. Keep `.env` private; commit changes to `.env.example` when the team needs a new setting.
+The first start builds the containers, installs their dependencies, and creates an ignored `.env` from `.env.example` with random local Django and API-key encryption secrets. Later starts reuse them without changing existing configuration. Keep `.env` private; commit changes to `.env.example` when the team needs a new setting.
 
 | Service | Local address |
 | --- | --- |
@@ -69,7 +69,9 @@ docker compose exec backend python manage.py createsuperuser
 
 Choose **Account workspace**, then **Create one** on the sign-in page to register an ordinary student account. A superuser can also manage accounts through `/admin/`. Students do not need staff access. Accounts are created explicitly; startup does not create a default administrator. If an earlier version created an `admin` account, reset its password with `docker compose exec backend python manage.py changepassword admin` before sharing the environment.
 
-Optional AI: set `GEMINI_API_KEY` and `GEMINI_MODEL` in the **repository-root `.env`** (beside `compose.yaml`), then recreate the backend with `docker compose up -d --force-recreate backend`. No key is needed for notes, saved quizzes, communities, or file sharing. `GEMINI_TIMEOUT_SECONDS` defaults to 60; at most two provider operations run concurrently per backend process. Never put the key in a `VITE_` variable. See the [deployment and Gemini handoff](documentation/deployment.md).
+Optional AI: set `GEMINI_MODEL` in the **repository-root `.env`** (beside `compose.yaml`), then recreate the backend with `docker compose up -d --force-recreate backend`. Signed-in students can save a personal Gemini key under **API keys** (`/keys`). An optional `GEMINI_API_KEY` supplies the server fallback only when a student has no saved key. No key is needed for notes, saved quizzes, communities, or file sharing. `GEMINI_TIMEOUT_SECONDS` defaults to 60; at most two provider operations run concurrently per backend process. Never put the key in a `VITE_` variable. See the [deployment and Gemini handoff](documentation/deployment.md).
+
+Existing local installations also need a unique `LOCAL_KEK_B64` before saving personal keys. Generate it once using the [private key setup instructions](documentation/aws-handoff.md#private-backend-configuration-and-preflight), preserve it across restarts, and keep a recovery copy separate from database backups. Never use a shared sample key or replace an existing key casually; encrypted records need their matching key.
 
 Resources use private local files under `backend/media/` in development. Only metadata is stored in PostgreSQL. Uploads accept UTF-8 `.md` and PDF-signature `.pdf` files up to 10 MiB; downloads require access to the containing discussion. Production uses a private S3 bucket in `us-east-2`, configured separately as described in the [runbook](documentation/deployment.md#sprint-2-release-gates). Uploaded files are attachments and are not sent to Gemini.
 

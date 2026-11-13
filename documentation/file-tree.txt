@@ -23,21 +23,32 @@ cp317/
 |   |   |-- urls.py
 |   |   `-- wsgi.py
 |   |-- core/
+|   |   |-- management/
+|   |   |   |-- commands/
+|   |   |   |   |-- __init__.py
+|   |   |   |   `-- check_release.py
+|   |   |   `-- __init__.py
 |   |   |-- migrations/
 |   |   |   |-- 0001_initial.py
+|   |   |   |-- 0002_userapi.py
 |   |   |   |-- 0002_username_case_unique.py
+|   |   |   |-- 0003_merge_userapi_username.py
 |   |   |   `-- __init__.py
 |   |   |-- __init__.py
 |   |   |-- admin.py
 |   |   |-- apps.py
+|   |   |-- auth_crypto.py
 |   |   |-- auth_views.py
 |   |   |-- errors.py
 |   |   |-- gemini.py
 |   |   |-- models.py
 |   |   |-- serializers.py
 |   |   |-- test_ai_failures.py
+|   |   |-- test_api_keys.py
+|   |   |-- test_key_migrations.py
 |   |   |-- test_production.py
 |   |   |-- test_registration.py
+|   |   |-- test_release.py
 |   |   |-- test_study.py
 |   |   |-- tests.py
 |   |   |-- throttles.py
@@ -85,6 +96,7 @@ cp317/
 |   `-- wait_for_api.py
 |-- documentation/
 |   |-- README.md
+|   |-- aws-handoff.md
 |   |-- backend-plan.md
 |   |-- deployment.md
 |   |-- file-tree.txt
@@ -94,6 +106,7 @@ cp317/
 |-- frontend/
 |   |-- src/
 |   |   |-- app/
+|   |   |   |-- ApiKeys.integration.test.tsx
 |   |   |   |-- ApiSession.test.tsx
 |   |   |   |-- ApiSession.tsx
 |   |   |   |-- ApplicationShell.tsx
@@ -148,6 +161,8 @@ cp317/
 |   |   |       `-- useWorkspace.ts
 |   |   |-- shared/
 |   |   |   |-- api/
+|   |   |   |   |-- apiKeys.test.ts
+|   |   |   |   |-- apiKeys.tsx
 |   |   |   |   |-- forum-client.test.ts
 |   |   |   |   |-- forum-client.ts
 |   |   |   |   |-- request.test.ts
@@ -191,16 +206,25 @@ cp317/
 |   |-- cp317-backup.cron
 |   |-- cp317-backup.logrotate
 |   |-- frontend.Dockerfile
-|   `-- production.env.example
+|   |-- production.env.example
+|   |-- requirements-checks.txt
+|   |-- study-resources.guard
+|   `-- study-resources.yaml
 |-- scripts/
+|   |-- check-infrastructure.sh
 |   |-- check-production-config.sh
+|   |-- check-release.sh
 |   |-- dev.mjs
 |   |-- environment.mjs
 |   |-- environment.test.mjs
+|   |-- package-release.py
 |   |-- production.sh
 |   |-- production.test.mjs
+|   |-- smoke-deployment.py
 |   |-- test-backup.sh
-|   `-- test_production.py
+|   |-- test_package_release.py
+|   |-- test_production.py
+|   `-- test_smoke_deployment.py
 |-- .dockerignore
 |-- .env.example
 |-- .gitignore

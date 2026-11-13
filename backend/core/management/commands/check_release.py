@@ -8,6 +8,8 @@ from urllib.parse import urlsplit
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
+from core.auth_crypto import KeyStorageError, validate_local_kek
+
 
 def placeholder(value):
     text = value.lower()
@@ -32,7 +34,7 @@ class Command(BaseCommand):
     requires_system_checks = []
 
     def add_arguments(self, parser):
-        parser.add_argument("--require-ai", action="store_true", help="Require both Gemini settings for AI acceptance.")
+        parser.add_argument("--require-ai", action="store_true", help="Require the Gemini model for AI acceptance.")
 
     def handle(self, *args, **options):
         problems = []
@@ -41,6 +43,12 @@ class Command(BaseCommand):
             problems.append("Use config.production with HTTPS redirects and secure cookies.")
         if placeholder(settings.SECRET_KEY) or len(settings.SECRET_KEY) < 50 or len(set(settings.SECRET_KEY)) < 5:
             problems.append("Set a unique DJANGO_SECRET_KEY of at least 50 characters.")
+        try:
+            kek = validate_local_kek(settings.LOCAL_KEK_B64)
+            if len(set(kek)) == 1 or kek == b"0123456789abcdef0123456789abcdef":
+                raise KeyStorageError()
+        except KeyStorageError:
+            problems.append("Set LOCAL_KEK_B64 to a private, stable, randomly generated 32-byte key; never use a shared example.")
         password = os.environ.get("POSTGRES_PASSWORD", "")
         if placeholder(password) or len(password) < 20:
             problems.append("Set a unique POSTGRES_PASSWORD of at least 20 characters.")
@@ -71,12 +79,14 @@ class Command(BaseCommand):
         if (not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", bucket) or ".." in bucket
                 or re.fullmatch(r"[0-9.]+", bucket) or placeholder(bucket)):
             problems.append("Set S3_BUCKET_NAME to the private study-resource bucket.")
-        configured = bool(settings.GEMINI_API_KEY and settings.GEMINI_MODEL)
-        if bool(settings.GEMINI_API_KEY) != bool(settings.GEMINI_MODEL) or (options["require_ai"] and not configured):
-            problems.append("Set both GEMINI_API_KEY and GEMINI_MODEL before AI acceptance.")
+        configured = bool(settings.GEMINI_MODEL)
+        if (settings.GEMINI_API_KEY or options["require_ai"]) and not configured:
+            problems.append("Set GEMINI_MODEL before AI acceptance; users supply saved keys or GEMINI_API_KEY supplies the explicit server fallback.")
         if problems:
             raise CommandError("Release configuration is incomplete:\n- " + "\n- ".join(problems))
         self.stdout.write(self.style.SUCCESS("Release configuration checks passed (offline)."))
         if not configured:
             self.stdout.write("AI is disabled. Live AI acceptance remains pending.")
+        elif not settings.GEMINI_API_KEY:
+            self.stdout.write("AI requires a saved user key. Availability and provider access are not checked offline.")
         self.stdout.write("Still required: live bucket access, Gemini/proxy timing, and hosted acceptance checks.")

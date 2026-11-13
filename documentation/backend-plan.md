@@ -30,17 +30,18 @@ Password-reset email, video generation, course/folder tables, persistent chat hi
 | Shared resources | Upload nonempty UTF-8 Markdown or PDF-signature files up to 10 MiB, list them within a discussion, and download as attachments. | Resource access inherits the discussion's visibility. Server-generated storage keys are not exposed. Removed resources cannot be downloaded. Storage failures produce safe errors; unsuccessful metadata creation triggers byte cleanup. Local and mocked-storage checks do not prove cloud availability. |
 | Reporting/moderation (REP-1/REP-2) | Report one visible post, comment, or shared file with a reason. Staff have a global queue; group owners/co-owners/moderators have queues for their groups. Remove hides content; dismiss preserves it. | Target visibility is checked before creating a report. A database constraint enforces one target. Resolution records moderator, time, and action; soft removal retains content for review. Report locking prevents conflicting resolutions. |
 | Registration | Normalize and validate usernames before saving; check passwords against the candidate username; start a session after successful registration. | A database unique index enforces case-insensitive usernames under competing requests. The migration stops with an explanation if existing duplicates need correction. CSRF, password hashing, duplicate/invalid input, and throttling have tests. |
+| Personal AI keys | Preserve Dylan’s encrypted per-user key storage. The latest saved key is used; only users without a saved key can use an explicitly configured server fallback. | Keys use authenticated envelope encryption and are bound to user/record IDs. List/create return metadata only; deletion is owner-scoped. Missing/corrupt encryption configuration fails safely. See the [API contract](frontend-api.md#personal-api-keys). |
 | AI service | Explicit SDK timeout and whole-request deadline, configurable to a maximum of 120 seconds (default 60); no provider retries. At most two provider operations run per process. | Over-capacity/unconfigured requests return 503; timeout returns 504; invalid provider output returns 502. Operation logs include request ID, duration, and final validation outcome, without note text or secrets. Tests use fake providers, including a cancelled hanging request. |
 
 `forums.permissions` is the common visibility/role policy used by both forums and resources. Public means readable by signed-in users, not anonymously accessible. Group responses distinguish actual membership (`joined`, `role`) from capabilities (`can_post`, `can_view_members`), so staff access does not masquerade as membership.
 
-Migration `forums.0004` converts legacy comma-separated tags to JSON arrays, defaults existing groups to public, and backfills owner memberships. `resources.0001` depends on that migration; `forums.0005` then adds resource report targets and resolution data. Existing malformed report targets must be corrected before the constraint is installed; the migration does not silently discard reports. The upgrade regression preserves legacy groups, escaped tags, and reports.
+Migration `forums.0004` converts legacy comma-separated tags to JSON arrays, keeps existing groups private, and backfills owner memberships. `resources.0001` depends on that migration; `forums.0005` then adds resource report targets and resolution data. Existing malformed report targets must be corrected before the constraint is installed; the migration does not silently discard reports. The upgrade regression preserves legacy groups, escaped tags, and reports.
 
 The forums suite currently has 40 passing PostgreSQL tests, including the legacy upgrade check. The consolidated final verification record belongs in the readiness/release documentation, rather than replacing the dated Sprint 1 counts below. Local preview, team acceptance, a real Gemini round trip, cloud storage verification, and deployment remain separate checks. Array feeds are intentionally retained for current clients; pagination and invitation/ownership-transfer workflows are not implemented.
 
 ## Database tables
 
-The two personal-study models below live in `core`. `forums` adds groups, memberships, posts, comments, and reports; `resources` stores file metadata. Use Django migrations for schema changes. The core application fields listed below are required/non-null; optional community relationships are described in the Sprint 2 section and API contract.
+The personal-study models and encrypted API-key records live in `core`. `forums` adds groups, memberships, posts, comments, and reports; `resources` stores file metadata. Use Django migrations for schema changes. The core application fields listed below are required/non-null; optional community relationships are described in the Sprint 2 section and API contract.
 
 ### Existing Django tables
 
@@ -77,6 +78,10 @@ Order the library by `updated_at DESC, id DESC`. Add an index on `(owner_id, upd
 One user has many notes; one note has many saved quizzes. **Quiz ownership comes from `quiz.note.owner`; do not add a duplicate owner column.** Query quizzes through `note__owner=request.user`. Order by `created_at DESC, id DESC`; index `(note_id, created_at)`. Use `CASCADE` when the source note is deleted. No delete endpoint is required by the current frontend.
 
 Saved question text and answers remain unchanged when a note is edited. The foreign key points to the current note; no historical note revision is stored in this MVP. JSONB keeps each small quiz together without separate question/option tables.
+
+### `core_userapi`
+
+UUID `id`, user foreign key, binary `ciphertext`, and creation timestamp store personal provider keys. Plaintext is write-only input and is never returned by the API. The application wraps a random data key with the private `LOCAL_KEK_B64`; see [key setup and recovery](aws-handoff.md) before deployment. `core.0003_merge_userapi_username` joins the two existing `0002` migrations without renaming either teammate’s migration.
 
 ### Quiz validation
 
@@ -177,9 +182,9 @@ The client shows elapsed time while waiting. The backend now enforces `GEMINI_TI
 
 ## Gemini integration
 
-`backend/core/gemini.py` provides two operations: `explain_note(note_content, messages)` and `generate_quiz(note_content)`. Keep HTTP handling in views, database writes in the application, and provider code in this module. Importing it must not send requests. Django continues to start through its existing entry points.
+`backend/core/gemini.py` provides two operations: `explain_note(note_content, messages, *, api_key=None)` and `generate_quiz(note_content, *, api_key=None)`. Keep HTTP handling in views, database writes in the application, and provider code in this module. Importing it must not send requests. Django continues to start through its existing entry points.
 
-Use the official Python `google-genai` SDK and refresh the project's hash-pinned requirements when adding it. Google documents that package in its [SDK guide](https://ai.google.dev/gemini-api/docs/libraries). Put `GEMINI_API_KEY` and a selected `GEMINI_MODEL` in backend environment configuration and add empty/example entries to `.env.example`. Local Compose already passes `.env` into the backend through `env_file`; keep equivalent production values server-side. Never put the key in a `VITE_` variable or commit it.
+Use the official Python `google-genai` SDK and refresh the project's hash-pinned requirements when adding it. Google documents that package in its [SDK guide](https://ai.google.dev/gemini-api/docs/libraries). Configure `GEMINI_MODEL` on the backend. Views resolve the newest saved user key and pass it through the optional `api_key` keyword; only absence of a saved key permits an explicitly configured `GEMINI_API_KEY` fallback. `LOCAL_KEK_B64` decrypts saved keys and must survive restarts/restores. Local Compose already passes `.env` into the backend through `env_file`; keep equivalent production values server-side. Never put the key in a `VITE_` variable or commit it.
 
 For each AI request:
 

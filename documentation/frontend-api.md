@@ -87,6 +87,22 @@ Uploads accept only `.md` and `.pdf`, up to 10 MiB per file and a 200-character 
 
 A failed upload preserves the selected file for retry. Successful uploads appear only after server confirmation. Downloads open separately so access/storage errors cannot replace the app and discard drafts. Shared file bytes are downloaded as attachments, not injected into the discussion page. File reports use the same moderation queue and permissions as posts/comments.
 
+## Personal API keys
+
+Signed-in users can open **API keys** or `/keys`. The direct URL still passes through the normal session gate. All routes below are relative to `/api`, require authentication, and enforce CSRF on writes.
+
+| Method | Path | Request | Response |
+| --- | --- | --- | --- |
+| GET | `/keys/` | — | The caller's records, newest first |
+| POST | `/keys/` | `{"api_key":"personal-provider-key"}` | Created metadata (201) |
+| DELETE | `/keys/:id/` | — | Empty response (204); foreign/missing IDs return 404 |
+
+Metadata contains only `id` and `created_at`. Plaintext keys and ciphertext never appear in responses. Input is a nonblank string of up to 512 printable ASCII characters, without spaces; invalid input returns 400. Creation is throttled; key-storage configuration/corruption failures return a sanitized 503. Saving stores the key; it does not prove that Gemini accepts it.
+
+The newest saved personal key takes precedence. When none exists, an explicitly configured server key can provide AI access. A corrupt saved key fails safely instead of silently switching billing to the server key. `GEMINI_MODEL` is required in both modes. Deleting a key does not revoke it with Google, and deleting the newest key can expose the previous saved key as the active choice.
+
+The panel clears the input after a successful save and when leaving the panel/session. Keys are never written to browser storage. Loading and pending writes disable conflicting actions; deletion requires confirmation. A failed save retains the draft in the mounted form for correction. See [deployment key management](aws-handoff.md) for the stable encryption key and recovery requirements.
+
 ## Notes and quizzes
 
 `Note`:

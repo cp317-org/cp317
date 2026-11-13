@@ -7,12 +7,25 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import gemini
-from .models import Note, Quiz
+from .auth_crypto import KeyStorageError, build_aad, decrypt_api_key
+from .models import Note, Quiz, UserAPI
 from .serializers import (
     ChatMessageSerializer, ChatRequestSerializer, GenerateQuizRequestSerializer,
-    NoteSerializer, QuizDraftSerializer, QuizSerializer,
+    NoteSerializer, QuizDraftSerializer, QuizSerializer, UserAPISerializer,
 )
-from .throttles import AIBurstThrottle, AIHourlyThrottle
+from .throttles import AIBurstThrottle, AIHourlyThrottle, APIKeyCreateThrottle
+
+
+def _user_gemini_key(user) -> str | None:
+    """Fetch and decrypt the user's stored API key."""
+    record = user.api_keys.first()
+    if record is None:
+        return None
+    try:
+        return decrypt_api_key(record.ciphertext, build_aad(user.pk, record.id))
+    except KeyStorageError as exc:
+        # A stored key failure must never silently charge the server key instead.
+        raise gemini.AIError(str(exc), "unavailable") from exc
 
 
 @api_view(["GET"])
@@ -59,7 +72,9 @@ class NoteChatView(APIView):
         payload = ChatRequestSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
         with gemini.operation("chat"):
-            reply = gemini.explain_note(note.content, payload.validated_data["messages"])
+            api_key = _user_gemini_key(request.user)
+            key_options = {"api_key": api_key} if api_key is not None else {}
+            reply = gemini.explain_note(note.content, payload.validated_data["messages"], **key_options)
             output = ChatMessageSerializer(data=reply)
             if not output.is_valid() or output.validated_data["role"] != "assistant":
                 raise gemini.AIError()
@@ -75,7 +90,9 @@ class GenerateQuizView(APIView):
         payload = GenerateQuizRequestSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
         with gemini.operation("quiz"):
-            generated = gemini.generate_quiz(note.content)
+            api_key = _user_gemini_key(request.user)
+            key_options = {"api_key": api_key} if api_key is not None else {}
+            generated = gemini.generate_quiz(note.content, **key_options)
             draft = QuizDraftSerializer(data={**generated, "note_id": str(note.pk)})
             # Invalid provider output is a gateway error, not a client validation error.
             if not draft.is_valid():
@@ -90,3 +107,23 @@ class QuizListCreateView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         return Quiz.objects.filter(note__owner=self.request.user)
+
+
+class UserAPIListCreateView(generics.ListCreateAPIView):
+    """List the caller's stored API keys and envelope-encrypt new ones on create."""
+    serializer_class = UserAPISerializer
+    pagination_class = None
+
+    def get_queryset(self):
+        return UserAPI.objects.filter(user=self.request.user)
+
+    def get_throttles(self):
+        return [APIKeyCreateThrottle()] if self.request.method == "POST" else []
+
+
+class UserAPIDeleteView(generics.DestroyAPIView):
+    """Delete only an owned key; foreign and missing IDs both return 404."""
+    http_method_names = ["delete", "options"]
+
+    def get_queryset(self):
+        return UserAPI.objects.filter(user=self.request.user)

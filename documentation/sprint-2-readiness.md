@@ -4,11 +4,21 @@ Reviewed November 13, 2026. Base: `develop` at `d52608b4c799df7ec6138de6d93daa99
 
 ## Team work preserved
 
-The branch starts from the latest fetched `develop`, including Gavin Marshall’s modular frontend, reports and threaded replies, and the registration/forums work credited in Git to IronRebar. The original commits remain ancestors; no history was rewritten. Notes, quizzes, the account workspace, discussions, community layout, shared styles, and licensed fonts remain. Changes connect existing screens to persistent APIs and repair observed failures.
+The original review started from `develop` at the baseline above, including Gavin Marshall’s modular frontend, reports and threaded replies, and the registration/forums work credited in Git to IronRebar. The original commits remain ancestors; no history was rewritten. Notes, quizzes, the account workspace, discussions, community layout, shared styles, and licensed fonts remain. Changes connect existing screens to persistent APIs and repair observed failures.
 
-Nine remote branches were inspected. `sprint-2-frontend` and the prior implementation branches were already incorporated into `develop`; the two old scaffold branches lag behind it. The open dispatch/instruction PRs need team reconciliation rather than blind merging. Their exact branch/commit inventory is available in Git and the review document. The live hosting branch is unchanged.
+The original branch review inspected nine remote branches. `sprint-2-frontend` and the prior implementation branches were already incorporated into that `develop`; the two old scaffold branches lag behind it. The open dispatch/instruction PRs need team reconciliation rather than blind merging. Their exact branch/commit inventory is available in Git and the review document. The live hosting branch is unchanged.
 
 The removed community category/image fields were nonpersistent prototype controls. Names, descriptions, tags and privacy remain. The deleted `frontend/src/styles.css` was unused; `frontend/src/shared/styles/` is the active stylesheet tree. Local project instructions remain on the developer machine but are excluded from source control.
+
+## Follow-up integration: personal Gemini keys
+
+Dylan's [key-storage change at `b284bb3`](https://github.com/cp317-org/cp317/commit/b284bb324627b4cd252f7204b5b49e8dbfd428cb) arrived after the original audit. Its encrypted per-user storage and create/list/delete feature are being integrated with the readiness work. These are follow-up changes, not defects attributed to the original `d52608b` baseline.
+
+The original `/keys` entry rendered outside the signed-in application shell. The integrated [key panel](../frontend/src/shared/api/apiKeys.tsx) is reachable through signed-in navigation and protected `/keys` routing, and uses the shared CSRF/error transport. It distinguishes loading failures from an empty list, serializes saves/deletes, confirms deletion, preserves failed drafts, and clears secret input on confirmed expiry or navigation/sign-out. Responses expose only record ID and creation time. [Panel/client regressions](../frontend/src/shared/api/apiKeys.test.ts) and [shell integration tests](../frontend/src/app/ApiKeys.integration.test.tsx) cover the flow; frontend validation now passes 105 tests plus strict TypeScript and production build. These tests use mocked HTTP, not a live provider.
+
+The release configuration now includes a stable `LOCAL_KEK_B64` encryption key. New local environments generate it once; existing environments are preserved. Production preflight requires a valid private key, and recovery needs the matching key separately from the database dump. AI prefers the user's saved key; the explicit server `GEMINI_API_KEY` fallback applies only when no user key exists. Corrupt stored keys fail safely instead of silently switching credentials. `GEMINI_MODEL` remains required. See the [configuration and secret-management handoff](aws-handoff.md#private-backend-configuration-and-preflight) for the managed-store recommendation, current private-environment delivery and unimplemented KMS/rotation limits.
+
+The smoke client now checks personal-key authentication, CSRF, metadata-only listing and ownership using a fake key, then deletes only that synthetic record before optional real AI calls. Its 14 safety tests pass; live merged-application acceptance and the final backend rerun are recorded separately when complete. Existing user keys are not modified by this check.
 
 ## Findings, fixes and code evidence
 
@@ -44,10 +54,10 @@ The current architecture keeps provider secrets on the server, uses session auth
 
 | Check | Result | Limits |
 | --- | --- | --- |
-| Django suite against PostgreSQL 17 | 102 passed | Includes forums, registration, privacy, resources, invalid notes and AI failure simulations. |
-| Frontend suite | 80 passed | Component/client tests; not live-cloud evidence. |
+| Django suite against PostgreSQL 17 | 102 passed before personal-key integration; merged rerun pending | Includes forums, registration, privacy, resources, invalid notes and AI failure simulations. |
+| Frontend suite | 105 passed after personal-key integration | Component/client tests; not live-cloud evidence. |
 | Node script suite | 9 passed | Seven backup/deploy safety cases plus local environment setup. |
-| Hosted smoke-client safety tests | 13 passed | Includes local transport and private credential-file handling; no real cloud requests. |
+| Hosted smoke-client safety tests | 14 passed | Includes local transport, private credential-file handling and synthetic-key cleanup; no real cloud requests. |
 | Release packaging safety tests | 3 passed | Exact source archive, ignored-secret exclusion and frontend environment isolation. |
 | Strict TypeScript and production build | Passed | Static frontend build, not a deployed application. |
 | Production middleware and schema upgrade | Two tests passed | Real PostgreSQL; synthetic forwarded HTTPS, no public Caddy TLS handshake. |
@@ -66,7 +76,7 @@ The edited `forums/0004` has not been deployed from this branch. A database that
 2. Refresh AWS access, confirm plan/spend status and `us-east-2`, configure the private S3 bucket and service credentials, and test real uploads, downloads, denial and recovery. Database dumps do not back up object bytes.
 3. Coordinate backend and frontend releases. The existing Amplify develop frontend shares production API/data; create isolated staging before treating it as a test environment. Require reviewed CI checks; branch protection/rules availability needs owner review.
 4. Verify sign-in/CSRF, privacy, persistence after restart, moderation, file access and backup recovery over the actual hosted path. Local production middleware checks are not equivalent to real TLS, Amplify routing or server restart evidence.
-5. Supply Gemini key/model privately and measure actual latency and answer/quiz quality. Deadline/capacity/error tests do not establish live provider availability.
+5. Supply the stable encryption key and Gemini model privately, then exercise a saved user key or an explicitly approved server fallback. Complete matching-key restore evidence and the managed secret-delivery gate. Measure actual latency and answer/quiz quality; deadline/capacity/error tests do not establish live provider availability.
 6. Keep full UX4 accessibility acceptance, pagination/load testing, storage quotas, malware scanning and automated object retention as explicit remaining work. Current PDF validation checks the file signature; it does not establish that a document is safe or structurally valid. Public lists are unpaginated and need bounded APIs before broader use.
 
 See the [release gates and operator procedure](deployment.md#sprint-2-release-gates). No cloud resources were created, changed or removed during this implementation.

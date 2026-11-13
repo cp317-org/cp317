@@ -98,12 +98,13 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
-    "DEFAULT_THROTTLE_RATES": {"ai_burst": "10/min", "ai_hourly": "60/hour", "login": "5/min"},
+    "DEFAULT_THROTTLE_RATES": {"ai_burst": "10/min", "ai_hourly": "60/hour", "login": "5/min", "api_key_create": "5/min"},
     "NUM_PROXIES": 0,
 }
 
 CSRF_FAILURE_VIEW = "core.errors.csrf_failure"
 DATA_UPLOAD_MAX_MEMORY_SIZE = 1_048_576
+LOCAL_KEK_B64 = os.environ.get("LOCAL_KEK_B64", "").strip()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip()
 GEMINI_TIMEOUT_SECONDS = float(os.environ.get("GEMINI_TIMEOUT_SECONDS", "60"))

@@ -223,7 +223,7 @@ Changing an image does not reverse a database migration. If compatibility is unc
 
 ## Enable Gemini when the teammate supplies it
 
-Both values are currently deferred; core sign-in, notes, and saved-quiz storage can be verified without them. Real chat and quiz generation require:
+Live AI acceptance remains pending; core sign-in, notes, and saved-quiz storage can be verified separately. Configure the model and stable encryption key as described in the [AWS handoff](aws-handoff.md#private-backend-configuration-and-preflight). Students can save their personal provider key in the signed-in **API keys** page. To explicitly enable a shared server fallback for users with no saved key, configure:
 
 ```dotenv
 GEMINI_API_KEY=<private backend key>

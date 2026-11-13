@@ -12,7 +12,7 @@ image_created=false
 cleanup() {
     local status=$?
     trap - EXIT
-    if [[ $db_created == true ]]; then docker rm -f "$tag-db" >/dev/null || status=1; fi
+    if [[ $db_created == true ]]; then docker rm -fv "$tag-db" >/dev/null || status=1; fi
     if [[ $network_created == true ]]; then docker network rm "$tag" >/dev/null || status=1; fi
     if [[ $image_created == true ]]; then docker image rm "$tag" >/dev/null || status=1; fi
     rm -rf -- "$test_dir"

@@ -17,6 +17,7 @@ HTTPS storage hostname. Download redirects never receive application credentials
 
 Creates uniquely labeled notes, quizzes, a group, posts, replies, reports and files.
 They remain after the run (including failures); these APIs have no cleanup route.
+Also creates and deletes one fake personal API key; existing keys are untouched.
 Only new fixtures are moderated/changed. --ai makes two real provider requests and
 saves the generated quiz; it may incur provider cost. Nothing here proves browser,
 restart/recovery, or production acceptance when run against a local target.
@@ -252,12 +253,36 @@ def fixture_pdf():
     return data + f'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n'.encode()
 
 
+def check_api_keys(owner, second=None):
+    before = owner.api('/api/keys/')
+    require(isinstance(before, list), 'Expected API-key metadata list.')
+    fake_key = 'cp317-smoke-not-a-provider-key-' + uuid4().hex
+    owner.api('/api/keys/', 'POST', {'api_key': fake_key}, (403,), csrf=False)
+    saved = owner.api('/api/keys/', 'POST', {'api_key': fake_key}, (201,))
+    identifier = record_id(saved)
+    try:
+        require(set(saved) == {'id', 'created_at'}, 'API-key save returned unexpected fields.')
+        records = owner.api('/api/keys/')
+        require(contains(records, identifier) and all(set(item) == {'id', 'created_at'} for item in records),
+                'API-key listing must contain only saved metadata.')
+        if second:
+            require(not contains(second.api('/api/keys/'), identifier), 'Another student can list the private key.')
+            second.api(f'/api/keys/{identifier}/', 'DELETE', expected=(404,))
+        owner.api(f'/api/keys/{identifier}/', 'DELETE', expected=(403,), csrf=False)
+    finally:
+        # Delete only the synthetic record; never touch an operator's existing key.
+        owner.api(f'/api/keys/{identifier}/', 'DELETE', expected=(204,))
+    require(owner.api('/api/keys/') == before, 'API-key metadata changed beyond the disposable fixture.')
+    print('PASS personal API-key save/list/delete and CSRF' + ('/ownership checks' if second else ''), flush=True)
+
+
 def run(config, ai=False):
     marker = 'CP317 smoke ' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid4().hex[:8]
     print(f'Fixture label: {marker}. Created fixture data will remain, including after a failed check.', flush=True)
     anonymous = Session(config)
     require(anonymous.api('/api/health/') == {'status': 'ok', 'database': 'ok'}, 'Health/database readiness failed.')
     anonymous.api('/api/notes/', expected=(403,))
+    anonymous.api('/api/keys/', expected=(403,))
     anonymous.api('/api/auth/login/', 'POST', {}, expected=(403,), csrf=False)
     owner = Session(config)
     owner.login(config.username, config.password)
@@ -284,6 +309,8 @@ def run(config, ai=False):
         second.api(f'/api/notes/{nid}/chat/', 'POST', {'messages': [{'role': 'user', 'content': 'Smoke authorization check'}]}, (404,))
         second.api(f'/api/notes/{nid}/quiz/', 'POST', {}, (404,))
         print('PASS second-account note/quiz isolation', flush=True)
+
+    check_api_keys(owner, second)
 
     group = owner.api('/api/forums/groups/', 'POST', {'name': marker, 'description': 'Retained acceptance fixture', 'tags': ['smoke-test'], 'visibility': 'public'}, (201,))
     gid = record_id(group)

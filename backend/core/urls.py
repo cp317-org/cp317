@@ -17,4 +17,6 @@ urlpatterns = [
 
     path("forums/", include("forums.urls")),
     path("resources/", include("resources.urls")),
+    path("keys/", views.UserAPIListCreateView.as_view(), name="key-list"),
+    path("keys/<uuid:pk>/", views.UserAPIDeleteView.as_view(), name="key-delete"),
 ]

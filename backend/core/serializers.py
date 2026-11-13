@@ -1,4 +1,5 @@
 import json
+import uuid
 
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
@@ -6,7 +7,8 @@ from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 
-from .models import Note, Quiz
+from .auth_crypto import build_aad, encrypt_api_key
+from .models import Note, Quiz, UserAPI
 
 
 class TextField(serializers.CharField):
@@ -136,3 +138,33 @@ class RegisterSerializer(serializers.Serializer):
 
     def create(self, validated_data):
         return User.objects.create_user(**validated_data)
+
+
+class UserAPISerializer(serializers.ModelSerializer):
+    api_key = TextField(
+        write_only=True,
+        max_length=512,
+        style={"input_type": "password"},
+    )
+
+    class Meta:
+        model = UserAPI
+        fields = ["id", "api_key", "created_at"]
+        read_only_fields = ["id", "created_at"]
+
+    def validate_api_key(self, value):
+        if not value.isascii() or any(character.isspace() or not character.isprintable() for character in value):
+            raise serializers.ValidationError("Use an ASCII API key without whitespace or control characters.")
+        return value
+
+    def create(self, validated_data):
+        plaintext = validated_data.pop("api_key")
+        user = self.context["request"].user
+        key_id = uuid.uuid4()
+        aad = build_aad(user.pk, key_id)
+        ciphertext = encrypt_api_key(plaintext, aad)
+        return UserAPI.objects.create(
+            id=key_id,
+            user=user,
+            ciphertext=ciphertext,
+        )

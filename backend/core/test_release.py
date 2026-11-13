@@ -1,3 +1,4 @@
+import base64
 from io import StringIO
 from unittest.mock import patch
 
@@ -12,6 +13,7 @@ from django.test import SimpleTestCase, override_settings
     ALLOWED_HOSTS=["api.cp317.school"], CSRF_TRUSTED_ORIGINS=["https://study.cp317.school"],
     RESOURCE_STORAGE_BACKEND="s3", AWS_REGION="us-east-2", S3_BUCKET_NAME="cp317-study-resources",
     GEMINI_API_KEY="", GEMINI_MODEL="",
+    LOCAL_KEK_B64=base64.urlsafe_b64encode(bytes(range(32))).decode(),
 )
 class ReleaseConfigurationTests(SimpleTestCase):
     def setUp(self):
@@ -27,12 +29,27 @@ class ReleaseConfigurationTests(SimpleTestCase):
         self.assertIn("AI is disabled", output.getvalue())
 
     def test_requires_complete_ai_configuration_when_requested(self):
-        with self.assertRaisesMessage(CommandError, "GEMINI_API_KEY and GEMINI_MODEL"):
+        with self.assertRaisesMessage(CommandError, "Set GEMINI_MODEL"):
             call_command("check_release", require_ai=True)
         with override_settings(GEMINI_API_KEY="private-provider-value", GEMINI_MODEL="configured-model"):
             output = StringIO()
             call_command("check_release", require_ai=True, stdout=output)
             self.assertNotIn("private-provider-value", output.getvalue())
+
+    @override_settings(GEMINI_MODEL="configured-model")
+    def test_ai_can_use_personal_keys_without_a_shared_provider_key(self):
+        output = StringIO()
+        call_command("check_release", require_ai=True, stdout=output)
+        self.assertIn("requires a saved user key", output.getvalue())
+
+    def test_rejects_missing_invalid_and_shared_encryption_keys_without_disclosing_them(self):
+        for key in ("", "private-invalid-key", "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+                    base64.urlsafe_b64encode(bytes(32)).decode()):
+            with self.subTest(key=bool(key)), override_settings(LOCAL_KEK_B64=key):
+                with self.assertRaisesMessage(CommandError, "Set LOCAL_KEK_B64") as error:
+                    call_command("check_release")
+                if key:
+                    self.assertNotIn(key, str(error.exception))
 
     def test_rejects_unsafe_settings_without_disclosing_values(self):
         invalid = [
@@ -40,7 +57,7 @@ class ReleaseConfigurationTests(SimpleTestCase):
             {"ALLOWED_HOSTS": ["*"]}, {"CSRF_TRUSTED_ORIGINS": ["http://study.cp317.school"]},
             {"CSRF_TRUSTED_ORIGINS": ["https://private-username:private-password@study.cp317.school"]},
             {"RESOURCE_STORAGE_BACKEND": "local"}, {"AWS_REGION": "us-east-1"},
-            {"S3_BUCKET_NAME": ""}, {"S3_BUCKET_NAME": "127.0.0.1"}, {"GEMINI_MODEL": "only-a-model"},
+            {"S3_BUCKET_NAME": ""}, {"S3_BUCKET_NAME": "127.0.0.1"}, {"GEMINI_API_KEY": "key-without-model"},
         ]
         for values in invalid:
             with self.subTest(values=values), override_settings(**values), self.assertRaises(CommandError) as error:

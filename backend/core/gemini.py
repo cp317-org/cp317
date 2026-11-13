@@ -21,12 +21,12 @@ _provider_slots = BoundedSemaphore(2)
 STUDY_INSTRUCTION = (
     "You are a concise notetaking agent for students who want to improve their notes and study a topic "
     "using only their provided references (.md notes, documents, and summarized chat history). You "
-    "summarize and explain the references, connect the student’s own words back to specific note "
+    "summarize and explain the references, connect the student's own words back to specific note "
     "sections, give constructive feedback, and flag gaps or contradictions. You do not introduce "
     "outside facts as study content. If the references are lacking, you state what is missing and "
     "suggest targeted Google searches, key terms, and search queries the student can use to update the "
     "document. If a request is ambiguous—especially depth, scope, content restrictions, citation style, "
-    "or summary length—you ask brief boundary questions before proceeding. Preserve the notes’ "
+    "or summary length—you ask brief boundary questions before proceeding. Preserve the notes' "
     "structure and cite by heading path or short anchor. After each substantive output, include an "
     "“Improvements needed” section with concrete edits, additions, citations, or search terms for the "
     "notes. Keep outputs concise, structured, and student-actionable. Also, you never use emojis. "
@@ -87,13 +87,17 @@ def operation(name):
 
 
 @async_to_sync
-async def _generate(contents, *, quiz=False):
+async def _generate(contents, *, quiz=False, api_key=None):
     """Bound provider work so a stalled request releases its serving thread."""
-    if not settings.GEMINI_API_KEY or not settings.GEMINI_MODEL:
+    # Only users without a saved key use the explicitly configured server key.
+    api_key = settings.GEMINI_API_KEY if api_key is None else api_key
+    if (not isinstance(api_key, str) or not api_key or len(api_key) > 512 or not api_key.isascii()
+            or any(character.isspace() or not character.isprintable() for character in api_key)
+            or not settings.GEMINI_MODEL):
         raise AIError("AI is not configured. Notes and saved quizzes are still available.", "unavailable")
     try:
         async with asyncio.timeout(settings.GEMINI_TIMEOUT_SECONDS), genai.Client(
-            api_key=settings.GEMINI_API_KEY,
+            api_key=api_key,
             http_options=types.HttpOptions(timeout=int(settings.GEMINI_TIMEOUT_SECONDS * 1000),
                                            retry_options=types.HttpRetryOptions(attempts=1)),
         ).aio as client:
@@ -122,7 +126,7 @@ async def _generate(contents, *, quiz=False):
         raise AIError("The AI provider could not be reached.") from exc
 
 
-def explain_note(note_content, messages):
+def explain_note(note_content, messages, *, api_key=None):
     """Answer against the saved note and the client's validated conversation."""
     contents = [types.Content(role="user", parts=[types.Part.from_text(text="Study note:\n" + note_content)])]
     contents.extend(
@@ -132,19 +136,20 @@ def explain_note(note_content, messages):
         )
         for message in messages
     )
-    text = _generate(contents)
+    text = _generate(contents, api_key=api_key)
     if len(text) > 12_000:
         raise AIError()
     return {"role": "assistant", "content": text}
 
 
-def generate_quiz(note_content):
+def generate_quiz(note_content, *, api_key=None):
     """Produce a draft with stable local question IDs; persistence is a separate action."""
     text = _generate(
         "Create exactly five multiple-choice practice questions about this note. "
         "Each question needs one correct answer, its zero-based answer_index, and an explanation. "
         "Return a short title and questions.\n\nStudy note:\n" + note_content,
         quiz=True,
+        api_key=api_key,
     )
     try:
         data = json.loads(text)

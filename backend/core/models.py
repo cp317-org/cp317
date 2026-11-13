@@ -33,3 +33,20 @@ class Quiz(models.Model):
 
     def __str__(self):
         return self.title
+
+class UserAPI(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="api_keys",
+    )
+    ciphertext = models.BinaryField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["user", "-created_at"], name="key_cipher_created_idx")]
+
+    def __str__(self):
+        return f"id: {self.id}"

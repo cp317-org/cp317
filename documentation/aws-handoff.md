@@ -12,7 +12,7 @@ Start with local review and the checks below. The remaining operator work is to 
 | [`infra/study-resources.guard`](../infra/study-resources.guard) | Retained security checks for region, privacy, encryption, retention and permission scope. |
 | [`scripts/check-infrastructure.sh`](../scripts/check-infrastructure.sh) | Offline schema/security validation and deliberate unsafe-mutation checks. |
 | [`infra/production.env.example`](../infra/production.env.example) | Required backend configuration names; contains no usable credentials. |
-| `python manage.py check_release` | Offline production configuration check; `--require-ai` also requires Gemini settings. It does not contact S3/Gemini or establish credential validity. |
+| `python manage.py check_release` | Offline production configuration check; always requires the application encryption key. `--require-ai` also requires a Gemini model. It cannot inspect user-key availability or establish credential validity. |
 | `bash scripts/check-release.sh` | Local checks using disposable databases and services. |
 | `python3 scripts/package-release.py` | Packages clean committed source, frontend build and checksum manifest under `output/release`; does not deploy. |
 | [`scripts/smoke-deployment.py`](../scripts/smoke-deployment.py) | Explicit HTTP acceptance against a chosen hosted origin after release. |
@@ -34,7 +34,7 @@ Package only after committing the reviewed changes. Record the full commit and c
 
 1. **Project and selected Region.** Confirm **317 Education Platform** and `us-east-2` in **AWS Settings → View all projects → Overview → Additional Info → Region**. Use the existing `cp317` CLI profile. The latest plan check could not complete because the session expired, so paid/free plan and spend status remain unverified. Refresh authorized access before deployment, run `aws --profile cp317 freetier get-account-plan-state`, and review **AWS Settings → Billing**. Do not create regional resources in another Region.
 2. **Service credential mechanism.** Select the approved backend workload identity and a renewable SDK credential source. The template produces an unattached policy, not a login, role, team member or access key. Keep human access managed through the project's existing team process.
-3. **Release configuration.** Supply the private Django/database secrets, exact backend/Amplify HTTPS origins, CloudFront origin ranges, stack bucket output, and optional Gemini key/model. Confirm the current Amplify branch mapping; the display name alone is not its Git branch.
+3. **Release configuration.** Supply the private Django/database secrets, stable application encryption key, exact backend/Amplify HTTPS origins, CloudFront origin ranges, and stack bucket output. AI additionally needs a Gemini model and either the signed-in user's stored key or an explicitly configured server fallback. Confirm the current Amplify branch mapping; the display name alone is not its Git branch.
 4. **Acceptance identities.** Prepare two distinct ordinary application accounts and a current-user-owned private smoke configuration file. These are application logins, not AWS credentials.
 
 ## Storage stack
@@ -79,18 +79,47 @@ The waiter above is for initial creation; use `stack-update-complete` for a late
 
 ## Private backend configuration and preflight
 
+**Production secret-management gate:** use an approved managed secret store, such as AWS Secrets Manager in `us-east-2`, as the source of truth for the stable application encryption key, database/Django secrets and any server Gemini fallback. Grant the deployment/runtime identity access only to the required secrets, and have the approved deployment process retrieve and inject them without exposing values in logs. The current app reads `LOCAL_KEK_B64` and other values from its environment; this repository does **not** provision Secrets Manager, retrieve secrets from it, or implement a direct KMS wrapping adapter. The private environment file below is the current delivery mechanism, not a claim that managed secret storage is already implemented. Local `.env` generation is a development convenience. See [AWS Secrets Manager guidance](https://docs.aws.amazon.com/secretsmanager/latest/userguide/best-practices.html) and [OWASP secrets management](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html).
+
+Direct KMS wrapping can be considered in a later hardening increment; it is not required to finish this sprint. Moving the existing key into a managed store does not rotate it, and rotating its value still requires rewrapping existing records. Confirm project support and [Secrets Manager storage/API costs](https://aws.amazon.com/secrets-manager/pricing/) before provisioning. Whether the product requires users to bring their own Gemini key remains a product decision; the integrated user-key feature is preserved.
+
 Use `sudoedit /etc/cp317/production.env` on the server and retain root ownership and mode `0600`. Keep the file outside source control and release archives. Do not print it, shell-source it, or pass secret values as command arguments.
 
 ```dotenv
 RESOURCE_STORAGE_BACKEND=s3
 S3_BUCKET_NAME=STACK_RESOURCE_BUCKET_NAME
 AWS_REGION=us-east-2
+LOCAL_KEK_B64=REPLACE_WITH_PRIVATE_GENERATED_KEY
 GEMINI_API_KEY=
 GEMINI_MODEL=
 GEMINI_TIMEOUT_SECONDS=60
 ```
 
-The backend container reads this file using Compose `env_file`. Its SDK uses the standard [credential chain](https://docs.aws.amazon.com/boto3/latest/guide/credentials.html). A host CLI login/profile does not automatically appear inside the container, and this Compose configuration does not mount host credential files. If an approved temporary-credential process supplies `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`, store them only in the private backend environment and renew/recreate the container before they expire. Environment credentials do not renew themselves. Do not use team members' broad administrator credentials as the runtime identity or put credentials in `VITE_*`/Amplify frontend settings.
+`LOCAL_KEK_B64` is the application's key-encryption key: URL-safe base64 encoding of **32 cryptographically random bytes**. It protects the encrypted Gemini keys stored for users. It is a local application secret; no AWS KMS resource is created or implied. Generate it once per environment and preserve it across releases and restores. Never use a test fixture, shared example, or another environment's key in production.
+
+For a new environment only, this command writes a new key to a private file without printing it and refuses to overwrite an existing file. Replace `/private/path` with an existing protected directory; do not run this as routine release setup:
+
+```sh
+python3 - <<'PY'
+import base64
+import os
+import secrets
+
+path = '/private/path/cp317-kek.env'
+descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+with os.fdopen(descriptor, 'w') as output:
+    value = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode('ascii')
+    output.write(f'LOCAL_KEK_B64={value}\n')
+PY
+```
+
+Transfer that value into the private backend environment using a trusted editor. Do not print it, paste it into chat/issues, or record it in terminal output. Keep a protected backup separately from the database dump and release archive, with access restricted to recovery operators. Database ciphertext needs its matching encryption key after restore. Losing or replacing the key makes existing stored Gemini keys unreadable; a newly generated key does not repair them. There is no automated key-rewrap/rotation procedure in this release, so do not rotate the value without a reviewed rewrap and recovery plan.
+
+For local development, `npm run dev` generates the placeholder in `.env.example` only when creating a new `.env`. Existing `.env` files are preserved. Existing setups must generate and configure this key once if absent, then retain it; never replace an existing valid key just to follow the setup instructions.
+
+AI requests prefer the signed-in user's stored Gemini key. `GEMINI_API_KEY` is an optional, explicit server fallback **only when that user has no stored key**. An unreadable or corrupt stored key returns a safe `503`; it does not silently switch to the fallback. `GEMINI_MODEL` is required for both paths. Neither the user's key nor the encryption key belongs in `VITE_*`, an Amplify frontend setting, source control, or a browser bundle.
+
+The backend container reads the private environment using Compose `env_file`. Its SDK uses the standard [credential chain](https://docs.aws.amazon.com/boto3/latest/guide/credentials.html). A host CLI login/profile does not automatically appear inside the container, and this Compose configuration does not mount host credential files. If an approved temporary-credential process supplies `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`, store them only in the private backend environment and renew/recreate the container before they expire. Environment credentials do not renew themselves. Do not use team members' broad administrator credentials as the runtime identity.
 
 From the new reviewed release directory, run preflight before deployment:
 
@@ -99,7 +128,7 @@ sudo env CP317_RELEASE=REVIEWED_SHORT_SHA CP317_ENV_FILE=/etc/cp317/production.e
   ./scripts/production.sh preflight
 ```
 
-`deploy` repeats preflight before database changes. The offline check catches missing/placeholder configuration and selected-Region/storage mistakes; it does not query the database or prove cloud credentials, a bucket connection or a live provider call. Migration preconditions independently check existing usernames and report targets. Back up before migrations, preserve database/certificate volumes, and use the [release procedure](deployment.md#release-an-update). A frontend push can trigger Amplify automatically, so release a compatible backend first and verify exact frontend/backend commits.
+`deploy` repeats preflight before database changes. The offline check always requires a valid `LOCAL_KEK_B64`, even if AI is not yet enabled. `preflight --require-ai` additionally requires `GEMINI_MODEL`; it cannot check whether a user has saved a usable Gemini key. It catches missing/placeholder configuration and selected-Region/storage mistakes, but does not query the database or prove cloud credentials, a bucket connection or a live provider call. Migration preconditions independently check existing usernames and report targets. Back up before migrations, preserve database/certificate volumes, and use the [release procedure](deployment.md#release-an-update). A frontend push can trigger Amplify automatically, so release a compatible backend first and verify exact frontend/backend commits.
 
 The corrected `forums/0004_group_visibility_and_tags.py` migrates legacy groups to private. Editing this migration is appropriate only because this branch is unreleased. If any database already applied the earlier public-default `0004`, stop for a reviewed visibility-remediation plan; do not fake or rerun the migration. Record the existing migration state before release.
 
@@ -131,7 +160,9 @@ python3 scripts/smoke-deployment.py --env-file /private/path/cp317-smoke.env
 python3 scripts/smoke-deployment.py --env-file /private/path/cp317-smoke.env --ai
 ```
 
-The default run checks sessions/CSRF, note and fixture-quiz persistence, groups/join/leave/privacy, replies, MD/PDF upload/download bytes, reports and moderation. It retains timestamp/UUID-labelled `CP317 smoke` fixtures; it does not delete existing user data or silently clean the fixtures. `--single-account` is explicitly partial, not equivalent evidence. Use isolated staging first; the current develop frontend shares production API/data. Local loopback HTTP requires the explicit development override and must not be enabled for hosted acceptance.
+The default run checks sessions/CSRF, note and fixture-quiz persistence, groups/join/leave/privacy, replies, MD/PDF upload/download bytes, reports and moderation. It also creates one fake personal API key to check authenticated save, metadata-only listing, CSRF and ownership, then deletes only that fake key in cleanup before any optional AI calls. Cleanup is attempted even after a failed assertion; a failed deletion stops the run and may leave the fake record. Use dedicated acceptance accounts. Existing saved keys are untouched. The other timestamp/UUID-labelled `CP317 smoke` fixtures remain; the script does not delete existing user data or silently clean those fixtures. `--single-account` is explicitly partial, not equivalent evidence. Use isolated staging first; the current develop frontend shares production API/data. Local loopback HTTP requires the explicit development override and must not be enabled for hosted acceptance.
+
+Before `--ai`, configure the selected model and save a valid Gemini key for the first smoke user through the application's key-management flow, or deliberately enable the server fallback. The smoke configuration file never holds the Gemini key or `LOCAL_KEK_B64`. Offline checks do not prove that either AI credential path works; record which path was exercised during hosted acceptance.
 
 Record timestamp, result, fixture label and both deployed commits. The HTTP script does not replace browser acceptance, accessibility review, restart persistence, backup recovery or human AI-quality review. Check those through the existing runbook. S3 tests in the ordinary unit suite use mocks; only an authorized real upload/download establishes the cloud connection.
 
@@ -139,10 +170,12 @@ Record timestamp, result, fixture label and both deployed commits. The HTTP scri
 
 Database dumps contain resource metadata, not S3 bytes. Test a database restore and object-version recovery together using approved fixtures. The backend cannot delete historical versions. Normal deletion on a versioned bucket adds a delete marker, so recovery requires an authorized operator; [S3 versioning behavior](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Versioning.html) explains the distinction.
 
+The database also contains encrypted user Gemini keys. Restore testing must supply the matching, separately protected `LOCAL_KEK_B64` and confirm decryption using an approved fixture without exposing the plaintext. A successful database restore alone does not prove that stored provider keys remain usable.
+
 Moderation hides a resource from new API access. A previously issued download URL can remain usable for up to five minutes, subject to credential expiry; soft removal does not purge its bytes. Failed upload cleanup is best-effort and can leave an orphan if storage cleanup also fails. PDF signature checks do not scan malware or establish full structural validity.
 
 The template intentionally adds no access-log destination or monitoring service. Before wider use, decide whether existing project audit/logging can cover object access. S3 server access logs need a separate destination in the same project and Region, with a scoped logging-service policy; do not log the bucket into itself. Log storage/access and any additional monitoring incur costs. See [S3 logging setup](https://docs.aws.amazon.com/AmazonS3/latest/userguide/enable-server-access-logging.html).
 
 Versioning retains full object copies, and retained buckets remain billable after stack deletion. Incomplete-upload cleanup reduces abandoned-part storage only; it is not a completed-object retention policy. Review [S3 pricing](https://aws.amazon.com/s3/pricing/) for storage, requests and transfer. Agree with the project owner whether successful resources should be kept after the course or removed under an explicit data-retention decision. Do not delete a stack or purge versions as routine deployment cleanup.
 
-Remaining cloud gates are project/plan/spend verification, workload credentials and renewal, real S3/Gemini acceptance, coordinated HTTPS release, isolated staging, branch controls, restart/recovery evidence and the final instructor evidence matrix. No cloud permission or success is inferred from local validation.
+Remaining cloud gates are project/plan/spend verification, managed secret delivery and workload credentials/renewal, real S3/Gemini acceptance, coordinated HTTPS release, isolated staging, branch controls, restart/recovery evidence and the final instructor evidence matrix. No cloud permission or success is inferred from local validation; no cloud resources were created during this preparation.

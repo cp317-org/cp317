@@ -108,6 +108,26 @@ class ConfigTests(unittest.TestCase):
 
 
 class TransportTests(unittest.TestCase):
+    def test_key_check_cleans_only_its_fixture_even_when_ownership_check_fails(self):
+        identifier = '11111111-1111-4111-8111-111111111111'
+        saved = {'id': identifier, 'created_at': '2026-11-13T00:00:00Z'}
+        existing = [{'id': '22222222-2222-4222-8222-222222222222', 'created_at': 'earlier'}]
+        for fail in (False, True):
+            with self.subTest(fail=fail):
+                owner, second = Mock(), Mock()
+                owner.api.side_effect = [existing, None, saved, [saved, *existing], None, None, existing]
+                second.api.side_effect = smoke.SmokeError('ownership failed') if fail else [[], None]
+                if fail:
+                    with self.assertRaises(smoke.SmokeError):
+                        smoke.check_api_keys(owner, second)
+                else:
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        smoke.check_api_keys(owner, second)
+                deletes = [call for call in owner.api.call_args_list if len(call.args) > 1 and call.args[1] == 'DELETE']
+                self.assertTrue(deletes)
+                self.assertTrue(all(call.args[0] == f'/api/keys/{identifier}/' for call in deletes))
+                self.assertEqual(deletes[-1].kwargs, {'expected': (204,)})
+
     def test_real_loopback_transport_stores_and_rotates_cookies_without_following_redirects(self):
         seen = []
         class Handler(BaseHTTPRequestHandler):
