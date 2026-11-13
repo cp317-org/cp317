@@ -17,4 +17,7 @@ urlpatterns = [
 
     #path("api-key/", views.QuizListCreateView.as_view(), name="api-key"),
     path("forums/", include("forums.urls")), # this adds all the urls from forums/urls.py
+
+    path("keys/", views.UserAPIListCreateView.as_view(), name="key-list"),
+    path("keys/<uuid:pk>/", views.UserAPIDeleteView.as_view(), name="key-delete"),
 ]

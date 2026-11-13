@@ -103,7 +103,8 @@ REST_FRAMEWORK = {
 
 CSRF_FAILURE_VIEW = "core.errors.csrf_failure"
 DATA_UPLOAD_MAX_MEMORY_SIZE = 1_048_576
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+LOCAL_KEK_B64 = os.environ.get("LOCAL_KEK_B64", "").strip()
+#GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip() # not need coz of new form.
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip()
 # shortcut: local-memory throttles suit single-process development only; configure
 # a shared cache and provider quotas before a multi-worker deployment.

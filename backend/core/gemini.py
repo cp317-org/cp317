@@ -16,12 +16,12 @@ logger = logging.getLogger(__name__)
 STUDY_INSTRUCTION = (
     "You are a concise notetaking agent for students who want to improve their notes and study a topic "
     "using only their provided references (.md notes, documents, and summarized chat history). You "
-    "summarize and explain the references, connect the student’s own words back to specific note "
+    "summarize and explain the references, connect the student's own words back to specific note "
     "sections, give constructive feedback, and flag gaps or contradictions. You do not introduce "
     "outside facts as study content. If the references are lacking, you state what is missing and "
     "suggest targeted Google searches, key terms, and search queries the student can use to update the "
     "document. If a request is ambiguous—especially depth, scope, content restrictions, citation style, "
-    "or summary length—you ask brief boundary questions before proceeding. Preserve the notes’ "
+    "or summary length—you ask brief boundary questions before proceeding. Preserve the notes' "
     "structure and cite by heading path or short anchor. After each substantive output, include an "
     "“Improvements needed” section with concrete edits, additions, citations, or search terms for the "
     "notes. Keep outputs concise, structured, and student-actionable. Also, you never use emojis. "
@@ -59,16 +59,16 @@ class AIError(Exception):
 
 
 @async_to_sync
-async def _generate(contents, *, quiz=False):
+async def _generate(api_key, contents, *, quiz=False):
     """Call the AI provider and return its text; request timeouts are enforced upstream."""
-    if not settings.GEMINI_API_KEY or not settings.GEMINI_MODEL:
+    if not api_key or not settings.GEMINI_MODEL:
         raise AIError("AI is not configured. Notes and saved quizzes are still available.", "unavailable")
     started = time.monotonic()
     request_id = uuid.uuid4().hex
     outcome = "failed"
     try:
         async with genai.Client(
-            api_key=settings.GEMINI_API_KEY,
+            api_key=api_key,
             http_options=types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1)),
         ).aio as client:
             response = await client.models.generate_content(
@@ -99,7 +99,7 @@ async def _generate(contents, *, quiz=False):
         logger.info("AI request=%s outcome=%s duration_ms=%d", request_id, outcome, (time.monotonic() - started) * 1000)
 
 
-def explain_note(note_content, messages):
+def explain_note(api_key, note_content, messages):
     """Answer against the saved note and the client's validated conversation."""
     contents = [types.Content(role="user", parts=[types.Part.from_text(text="Study note:\n" + note_content)])]
     contents.extend(
@@ -109,15 +109,16 @@ def explain_note(note_content, messages):
         )
         for message in messages
     )
-    text = _generate(contents)
+    text = _generate(api_key, contents)
     if len(text) > 12_000:
         raise AIError()
     return {"role": "assistant", "content": text}
 
 
-def generate_quiz(note_content):
+def generate_quiz(api_key, note_content):
     """Produce a draft with stable local question IDs; persistence is a separate action."""
     text = _generate(
+        api_key,
         "Create exactly five multiple-choice practice questions about this note. "
         "Each question needs one correct answer, its zero-based answer_index, and an explanation. "
         "Return a short title and questions.\n\nStudy note:\n" + note_content,

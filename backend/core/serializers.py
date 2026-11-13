@@ -6,7 +6,11 @@ from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 
-from .models import Note, Quiz
+from .models import Note, Quiz, UserAPI
+
+import uuid
+
+from .auth_crypto import encrypt_api_key
 
 
 class TextField(serializers.CharField):
@@ -132,3 +136,30 @@ class RegisterSerializer(serializers.Serializer):
 
     def create(self, validated_data):
         return User.objects.create_user(**validated_data)
+
+
+## for API key storage:
+
+class UserAPISerializer(serializers.ModelSerializer):
+    api_key = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        style={"input_type": "password"},
+    )
+
+    class Meta:
+        model = UserAPI
+        fields = ["id", "api_key", "created_at"]
+        read_only_fields = ["id", "created_at"]
+
+    def create(self, validated_data):
+        plaintext = validated_data.pop("api_key")
+        user = self.context["request"].user
+        key_id = uuid.uuid4()
+        aad = f"user:{user.pk}:key:{key_id}".encode("utf-8")
+        ciphertext = encrypt_api_key(plaintext, aad)
+        return UserAPI.objects.create(
+            id=key_id,
+            user=user,
+            ciphertext=ciphertext,
+        )

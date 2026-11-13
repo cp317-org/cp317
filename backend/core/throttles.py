@@ -15,3 +15,6 @@ class LoginThrottle(AnonRateThrottle):
     def get_cache_key(self, request, view):
         # Include attempts made with an existing session as well as anonymous ones.
         return self.cache_format % {"scope": self.scope, "ident": self.get_ident(request)}
+
+class APIKeyCreateThrottle(UserRateThrottle):
+    scope = "api_key_create"
