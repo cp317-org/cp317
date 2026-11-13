@@ -1,9 +1,12 @@
+import base64
+import struct
 from unittest.mock import patch
 
+from cryptography.exceptions import InvalidTag
 from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.db import OperationalError
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.permissions import IsAuthenticated
@@ -11,13 +14,6 @@ from rest_framework.settings import api_settings
 from rest_framework.test import APIClient, APIRequestFactory
 from rest_framework.views import APIView
 from rest_framework.response import Response
-
-import base64
-import os
-import struct
-from unittest.mock import patch
-
-from cryptography.exceptions import InvalidTag
 
 from .auth_crypto import _kek, build_aad, decrypt_api_key, encrypt_api_key
 from .models import UserAPI
@@ -73,19 +69,18 @@ class DefaultApiSecurityTests(TestCase):
 
         self.assertEqual(response.status_code, 403)
 
+
 ### API key security tests.
 
 TEST_KEK_B64 = base64.urlsafe_b64encode(b"\x00" * 32).decode()
 
 
+@override_settings(LOCAL_KEK_B64=TEST_KEK_B64)
 class KekTestCase(TestCase):
     def setUp(self):
-        self._env = patch.dict(os.environ, {"LOCAL_KEK_B64": TEST_KEK_B64})
-        self._env.start()
         _kek.cache_clear()
 
     def tearDown(self):
-        self._env.stop()
         _kek.cache_clear()
 
 
@@ -96,21 +91,19 @@ class KekConfigTests(TestCase):
     def tearDown(self):
         _kek.cache_clear()
 
+    @override_settings(LOCAL_KEK_B64=None)
     def test_missing_env_raises(self):
-        env = {k: v for k, v in os.environ.items() if k != "LOCAL_KEK_B64"}
-        with patch.dict(os.environ, env, clear=True):
-            with self.assertRaises(KeyError):
-                _kek()
+        with self.assertRaises(ValueError):
+            _kek()
 
+    @override_settings(LOCAL_KEK_B64="short")
     def test_wrong_length_raises(self):
-        bad = base64.urlsafe_b64encode(b"short").decode()
-        with patch.dict(os.environ, {"LOCAL_KEK_B64": bad}):
-            with self.assertRaises(ValueError):
-                _kek()
+        with self.assertRaises((ValueError, base64.binascii.Error)):
+            _kek()
 
+    @override_settings(LOCAL_KEK_B64=TEST_KEK_B64)
     def test_correct_length_returns_32_bytes(self):
-        with patch.dict(os.environ, {"LOCAL_KEK_B64": TEST_KEK_B64}):
-            self.assertEqual(len(_kek()), 32)
+        self.assertEqual(len(_kek()), 32)
 
 
 class BuildAadTests(TestCase):
