@@ -2,8 +2,13 @@
   "name": "cp317",
   "version": "0.1.0",
   "private": true,
-  "workspaces": ["frontend"],
-  "engines": { "node": ">=24 <26", "npm": ">=11" },
+  "workspaces": [
+    "frontend"
+  ],
+  "engines": {
+    "node": ">=24 <26",
+    "npm": ">=11"
+  },
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:frontend": "npm run dev --workspace frontend --",
@@ -11,6 +16,8 @@
     "build": "npm run build --workspace frontend",
     "typecheck": "npm run typecheck --workspace frontend",
     "test": "node --test scripts/*.test.mjs && npm test --workspace frontend",
-    "test:backend": "docker compose run --rm backend python manage.py test"
+    "test:backend": "docker compose run --rm backend python manage.py test",
+    "check:release": "bash scripts/check-release.sh",
+    "package:release": "python3 scripts/package-release.py"
   }
 }

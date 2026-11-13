@@ -25,9 +25,12 @@ def tags_to_text(apps, schema_editor):
         Group.objects.using(schema_editor.connection.alias).filter(pk=group.pk).update(tags=text)
 
 
-def ensure_owner_memberships(apps, schema_editor):
+def preserve_legacy_group_access(apps, schema_editor):
     Group = apps.get_model("forums", "Group")
     Membership = apps.get_model("forums", "GroupMembership")
+    # Legacy group posts were excluded from the shared feed. Do not publish
+    # existing content merely because the new schema supports public groups.
+    Group.objects.using(schema_editor.connection.alias).update(visibility="private")
     for group in Group.objects.using(schema_editor.connection.alias).all().iterator():
         Membership.objects.using(schema_editor.connection.alias).update_or_create(
             group_id=group.pk, user_id=group.owner_id, defaults={"role": "owner"},
@@ -47,5 +50,5 @@ class Migration(migrations.Migration):
             model_name="group", name="visibility",
             field=models.CharField(choices=[("public", "Public"), ("private", "Private")], default="public", max_length=7),
         ),
-        migrations.RunPython(ensure_owner_memberships, migrations.RunPython.noop),
+        migrations.RunPython(preserve_legacy_group_access, migrations.RunPython.noop),
     ]

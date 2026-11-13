@@ -1,0 +1,125 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Private study-resource storage for the existing CP317 backend in us-east-2.
+  Creates a retained S3 bucket and an unattached, scoped workload policy;
+  creates no credentials, human identities, hosting, or database resources.
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: production
+    AllowedValues: [production, staging]
+    Description: Tag for this isolated storage environment; does not change hosting.
+
+Rules:
+  SelectedRegionOnly:
+    Assertions:
+      - Assert: !Equals [!Ref 'AWS::Region', us-east-2]
+        AssertDescription: This project permits regional resources only in us-east-2.
+
+Resources:
+  StudyResourcesBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Store private file bytes separately from PostgreSQL metadata.
+        must:
+          - Keep public access blocked and ACLs disabled.
+          - Retain existing objects and versions during stack deletion or replacement.
+          - Keep storage in the selected Region and outside the frontend bundle.
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: AbortUnfinishedStudyUploads
+            Status: Enabled
+            Prefix: resources/
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+      Tags:
+        - Key: Project
+          Value: CP317
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  StudyResourcesBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Require encrypted transport while preserving the deny on a retained bucket.
+        must:
+          - Do not grant public or frontend access.
+          - Retain this policy with the bucket if the stack is removed.
+    Properties:
+      Bucket: !Ref StudyResourcesBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyUnencryptedTransport
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource:
+              - !GetAtt StudyResourcesBucket.Arn
+              - !Sub '${StudyResourcesBucket.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+                aws:PrincipalIsAWSService: 'false'
+
+  BackendResourcesPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Let the existing backend read, write and clean up only its resource objects.
+        must:
+          - Attach only to an operator-approved workload identity, never browser code.
+          - No object-version deletion, bucket listing, ACL changes, or IAM administration.
+          - The operator supplies credentials separately through the SDK credential chain.
+    Properties:
+      Description: CP317 backend access to this bucket's resources prefix only.
+      Path: /cp317/
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: StudyResourceObjects
+            Effect: Allow
+            # PutObject also authorizes multipart initiation, parts and completion.
+            # AbortMultipartUpload permits cleanup when a multipart upload fails.
+            Action:
+              - s3:GetObject
+              - s3:PutObject
+              - s3:DeleteObject
+              - s3:AbortMultipartUpload
+            Resource: !Sub '${StudyResourcesBucket.Arn}/resources/*'
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: us-east-2
+
+Outputs:
+  ResourceBucketName:
+    Description: Set S3_BUCKET_NAME to this value in the private backend environment.
+    Value: !Ref StudyResourcesBucket
+  BackendResourcesPolicyArn:
+    Description: Attach to the approved backend workload identity after reviewing permissions.
+    Value: !Ref BackendResourcesPolicy
+  ResourceRegion:
+    Description: Set AWS_REGION to this selected Region.
+    Value: !Ref AWS::Region

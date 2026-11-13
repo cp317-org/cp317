@@ -37,11 +37,12 @@ function withFakeDocker(run) {
     const log = join(root, 'docker.log');
     const envFile = join(root, 'production.env');
     const backupDir = join(root, 'backups');
-    writeFileSync(envFile, '');
+    writeFileSync(envFile, '', { mode: 0o600 });
     writeFileSync(join(root, 'docker'), `#!/usr/bin/env node
 const fs = require('node:fs');
 const command = process.argv.slice(2).join(' ');
 fs.appendFileSync(process.env.CP317_TEST_DOCKER_LOG, command + '\\n');
+if (command.includes('manage.py check_release') && process.env.CP317_TEST_FAIL_PREFLIGHT) process.exit(23);
 if (command.includes('pg_dump')) {
   if (command.includes('--format=custom')) {
     process.stdout.write(process.env.CP317_TEST_DUMP);
@@ -84,6 +85,16 @@ test('backups become complete files with private permissions only after success'
     assert.equal(statSync(backup).mode & 0o777, 0o600);
     assert.equal(statSync(backupDir).mode & 0o777, 0o700);
     assert.equal(readdirSync(backupDir).length, 1);
+  });
+});
+
+test('invalid production configuration stops deployment before database changes', () => {
+  withFakeDocker(({ log, invoke }) => {
+    const result = invoke(['deploy'], { CP317_TEST_FAIL_PREFLIGHT: '1' });
+    assert.equal(result.status, 23);
+    const calls = readFileSync(log, 'utf8');
+    assert.match(calls, /manage.py check_release/);
+    assert.doesNotMatch(calls, /up -d|manage.py migrate|pg_dump/);
   });
 });
 
@@ -149,7 +160,7 @@ test('deployment stops before migrations when the database backup precheck fails
   try {
     const log = join(root, 'docker.log');
     const envFile = join(root, 'production.env');
-    writeFileSync(envFile, '');
+    writeFileSync(envFile, '', { mode: 0o600 });
     writeFileSync(join(root, 'docker'), `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$CP317_TEST_DOCKER_LOG"
 case "$*" in

@@ -1,6 +1,6 @@
 # Sprint 2 readiness review
 
-Reviewed November 13, 2026. Base: `develop` at `d52608b4c799df7ec6138de6d93daa99f8501453`. Implementation branch: `feature/sprint-2-readiness`. These changes have not been pushed or deployed during this review.
+Reviewed November 13, 2026. Base: `develop` at `d52608b4c799df7ec6138de6d93daa99f8501453`. Implementation branch: `feature/sprint-2-readiness`. These changes have not been pushed or deployed during this review. Follow-up preparation fixes the legacy-group privacy migration and adds the [AWS handoff](aws-handoff.md), offline production preflight, private S3 template, full local release checker and reproducible release packaging.
 
 ## Team work preserved
 
@@ -16,6 +16,7 @@ Before links point to the immutable reviewed commit. After and test links point 
 
 | Priority | Observed problem | Before | Implemented fix / after | Regression evidence |
 | --- | --- | --- | --- | --- |
+| P1 | Upgrade could make legacy groups public | [Original default](../backend/forums/migrations/0004_group_visibility_and_tags.py) | Existing groups are now set private during the unreleased migration, while new groups retain their supported visibility choices. | [Historical upgrade/access regression](../backend/forums/test_migrations.py) |
 | P1 | Private community posts could become global | [Code](https://github.com/cp317-org/cp317/blob/d52608b4c799df7ec6138de6d93daa99f8501453/frontend/src/app/CollaborationRoutes.tsx) | Posts now carry a group; every group, post, reply, report and resource applies visibility and membership checks. [Code](../backend/forums/permissions.py) | [Test/code](../backend/forums/test_groups.py) |
 | P1 | Groups and memberships disappeared on reload | [Code](https://github.com/cp317-org/cp317/blob/d52608b4c799df7ec6138de6d93daa99f8501453/frontend/src/features/communities/useCommunities.ts) | Persistent groups and owner-protected membership APIs replace component-only state; legacy owners receive memberships. [Code](../backend/forums/views.py) | [Test/code](../frontend/src/features/communities/Communities.integration.test.tsx) |
 | P1 | Cloud file sharing had no implementation | [Code](https://github.com/cp317-org/cp317/blob/d52608b4c799df7ec6138de6d93daa99f8501453/backend/core/urls.py) | MD/PDF uploads store metadata in PostgreSQL and bytes outside it; local adapter works now, private S3 adapter awaits live configuration. [Code](../backend/resources/views.py) | [Test/code](../backend/resources/tests.py) |
@@ -43,9 +44,11 @@ The current architecture keeps provider secrets on the server, uses session auth
 
 | Check | Result | Limits |
 | --- | --- | --- |
-| Django suite against PostgreSQL 17 | 98 passed | Includes forums, registration, privacy, resources, invalid notes and AI failure simulations. |
+| Django suite against PostgreSQL 17 | 102 passed | Includes forums, registration, privacy, resources, invalid notes and AI failure simulations. |
 | Frontend suite | 80 passed | Component/client tests; not live-cloud evidence. |
-| Node script suite | 8 passed | Seven backup/deploy safety cases plus local environment setup. |
+| Node script suite | 9 passed | Seven backup/deploy safety cases plus local environment setup. |
+| Hosted smoke-client safety tests | 13 passed | Includes local transport and private credential-file handling; no real cloud requests. |
+| Release packaging safety tests | 3 passed | Exact source archive, ignored-secret exclusion and frontend environment isolation. |
 | Strict TypeScript and production build | Passed | Static frontend build, not a deployed application. |
 | Production middleware and schema upgrade | Two tests passed | Real PostgreSQL; synthetic forwarded HTTPS, no public Caddy TLS handshake. |
 | Backup/restore harness | Passed | Disposable PostgreSQL; content/sequence verification and scratch cleanup. |
@@ -54,6 +57,8 @@ The current architecture keeps provider secrets on the server, uses session auth
 | Local browser | Signed in, viewed groups/member controls, resource link and moderation queue, submitted a reply; AI-unconfigured error retained the prompt | Uses sample data, local files and real PostgreSQL; no successful live AI or S3 call claimed. |
 
 Run `npm test`, `npm run build`, `npm run test:backend`, `bash scripts/check-production-config.sh` and `bash scripts/test-backup.sh`. Run `scripts/test_production.py` only with explicit disposable PostgreSQL settings and `CP317_DISPOSABLE_TESTS=1`. CI retains these checks.
+
+The edited `forums/0004` has not been deployed from this branch. A database that already applied its earlier public-default version needs separately reviewed visibility remediation; Django does not rerun an edited migration. Do not fake migration history or discard records.
 
 ## Remaining work before cloud acceptance
 

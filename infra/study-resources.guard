@@ -1,0 +1,69 @@
+rule selected_region {
+  Rules.SelectedRegionOnly.Assertions[0].Assert.'Fn::Equals'[0].Ref == 'AWS::Region'
+  Rules.SelectedRegionOnly.Assertions[0].Assert.'Fn::Equals'[1] == 'us-east-2'
+}
+
+rule private_retained_bucket {
+  Resources.StudyResourcesBucket {
+    Type == 'AWS::S3::Bucket'
+    DeletionPolicy == 'Retain'
+    UpdateReplacePolicy == 'Retain'
+    Properties {
+      PublicAccessBlockConfiguration {
+        BlockPublicAcls == true
+        IgnorePublicAcls == true
+        BlockPublicPolicy == true
+        RestrictPublicBuckets == true
+      }
+      OwnershipControls.Rules[0].ObjectOwnership == 'BucketOwnerEnforced'
+      BucketEncryption.ServerSideEncryptionConfiguration[0].ServerSideEncryptionByDefault.SSEAlgorithm == 'AES256'
+      VersioningConfiguration.Status == 'Enabled'
+      LifecycleConfiguration.Rules[0] {
+        Status == 'Enabled'
+        Prefix == 'resources/'
+        AbortIncompleteMultipartUpload.DaysAfterInitiation == 1
+        ExpirationInDays !exists
+        ExpirationDate !exists
+        NoncurrentVersionExpiration !exists
+      }
+      AccessControl !exists
+      WebsiteConfiguration !exists
+    }
+  }
+}
+
+rule transport_policy {
+  Resources.StudyResourcesBucketPolicy {
+    Type == 'AWS::S3::BucketPolicy'
+    DeletionPolicy == 'Retain'
+    UpdateReplacePolicy == 'Retain'
+    Properties.PolicyDocument.Statement[0] {
+      Effect == 'Deny'
+      Principal == '*'
+      Action == 's3:*'
+      Resource[0].'Fn::GetAtt' == ['StudyResourcesBucket', 'Arn']
+      Resource[1].'Fn::Sub' == '${StudyResourcesBucket.Arn}/*'
+      Condition.Bool.'aws:SecureTransport' == 'false'
+      Condition.Bool.'aws:PrincipalIsAWSService' == 'false'
+    }
+    Properties.PolicyDocument.Statement[1] !exists
+  }
+}
+
+rule scoped_workload_policy {
+  Resources.BackendResourcesPolicy {
+    Type == 'AWS::IAM::ManagedPolicy'
+    Properties {
+      Roles !exists
+      Users !exists
+      Groups !exists
+      PolicyDocument.Statement[0] {
+        Effect == 'Allow'
+        Action == ['s3:GetObject', 's3:PutObject', 's3:DeleteObject', 's3:AbortMultipartUpload']
+        Resource.'Fn::Sub' == '${StudyResourcesBucket.Arn}/resources/*'
+        Condition.StringEquals.'aws:RequestedRegion' == 'us-east-2'
+      }
+      PolicyDocument.Statement[1] !exists
+    }
+  }
+}

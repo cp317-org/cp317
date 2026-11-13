@@ -65,6 +65,13 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - run: pip install --require-hashes -r requirements.txt
+      - run: pip install -r ../infra/requirements-checks.txt
+      - name: Validate storage template and security constraints offline
+        run: bash ../scripts/check-infrastructure.sh
+      - name: Test hosted smoke-check client without cloud access
+        run: python -m unittest discover -s ../scripts -p test_smoke_deployment.py
+      - name: Test clean release packaging
+        run: python -m unittest discover -s ../scripts -p test_package_release.py
       - run: python manage.py check
       - run: python manage.py makemigrations --check --dry-run
       - run: python manage.py migrate --noinput

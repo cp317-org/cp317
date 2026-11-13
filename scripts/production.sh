@@ -103,6 +103,17 @@ data_fingerprint() {
     ' | LC_ALL=C sort | sha256sum
 }
 
+preflight() {
+    local mode
+    mode=$(stat -c '%a' "$CP317_ENV_FILE" 2>/dev/null || stat -f '%Lp' "$CP317_ENV_FILE")
+    if [[ $mode != 600 && $mode != 400 ]]; then
+        printf 'Production environment file must have mode 0600 or 0400.\n' >&2
+        return 1
+    fi
+    "${compose[@]}" build backend
+    "${compose[@]}" run --rm --no-deps backend python manage.py check_release "$@"
+}
+
 if [[ ! -r $CP317_ENV_FILE ]]; then
     printf 'Production environment file is not readable: %s\n' "$CP317_ENV_FILE" >&2
     exit 1
@@ -113,8 +124,11 @@ if [[ ! $CP317_RELEASE =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
 fi
 
 case ${1:-} in
+    preflight)
+        preflight "${@:2}"
+        ;;
     deploy)
-        "${compose[@]}" build backend
+        preflight
         "${compose[@]}" up -d --wait --wait-timeout 120 db
         schema_exists=$(db_sql "SELECT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public');")
         if [[ $schema_exists == t ]]; then
@@ -135,7 +149,7 @@ case ${1:-} in
         "${compose[@]}" ps
         ;;
     *)
-        printf 'Usage: %s {deploy|backup|restore-check /path/to/backup.dump|status}\n' "$0" >&2
+        printf 'Usage: %s {preflight [--require-ai]|deploy|backup|restore-check /path/to/backup.dump|status}\n' "$0" >&2
         exit 2
         ;;
 esac
