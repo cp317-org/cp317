@@ -246,7 +246,7 @@ class GeminiTests(SimpleTestCase):
     def test_provider_failures_are_mapped_without_leaking_details(self):
         for failure, code in ((httpx.ReadTimeout("secret"), "timeout"), (httpx.ConnectError("secret"), "invalid_output"),
                               (errors.APIError(429, {"message": "secret"}), "unavailable"),
-                              (errors.APIError(500, {"message": "secret"}), "invalid_output")):
+                              (errors.APIError(500, {"message": "secret"}), "unavailable")):
             with self.subTest(code=code):
                 self.sdk.models.generate_content.side_effect = failure
                 with self.assertRaises(gemini.AIError) as result:

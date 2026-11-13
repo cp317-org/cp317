@@ -63,6 +63,21 @@ class AIError(Exception):
         super().__init__(detail or self.default_detail)
 
 
+def _provider_error_reason(exc):
+    """Recognize actionable key errors without exposing arbitrary provider content."""
+    details = exc.details
+    if not isinstance(details, dict):
+        return None
+    error = details.get("error", details)
+    if not isinstance(error, dict) or not isinstance(error.get("details"), list):
+        return None
+    for item in error["details"]:
+        reason = item.get("reason") if isinstance(item, dict) else None
+        if isinstance(reason, str) and reason in {"API_KEY_INVALID", "API_KEY_SERVICE_BLOCKED"}:
+            return reason
+    return None
+
+
 @contextmanager
 def operation(name):
     """Measure the complete operation, including validation of provider output."""
@@ -95,6 +110,7 @@ async def _generate(contents, *, quiz=False, api_key=None):
             or any(character.isspace() or not character.isprintable() for character in api_key)
             or not settings.GEMINI_MODEL):
         raise AIError("AI is not configured. Notes and saved quizzes are still available.", "unavailable")
+    # A retry could duplicate a billable generation after an ambiguous failure.
     try:
         async with asyncio.timeout(settings.GEMINI_TIMEOUT_SECONDS), genai.Client(
             api_key=api_key,
@@ -117,9 +133,16 @@ async def _generate(contents, *, quiz=False, api_key=None):
     except (httpx.TimeoutException, TimeoutError) as exc:
         raise AIError("AI took too long. Please try again.", "timeout") from exc
     except errors.APIError as exc:
+        reason = _provider_error_reason(exc)
+        logger.warning("AI provider status=%s reason=%s", exc.code, reason)
+        if reason is not None:
+            raise AIError(
+                "The Gemini key is invalid or not enabled for the Gemini API. Replace it with an active Gemini API key.",
+                "unavailable",
+            ) from exc
         if exc.code == 504:
             raise AIError("AI took too long. Please try again.", "timeout") from exc
-        if exc.code in {401, 403, 404, 429, 503}:
+        if exc.code in {401, 403, 404, 429, 500, 502, 503}:
             raise AIError("AI is temporarily unavailable. Please try again later.", "unavailable") from exc
         raise AIError("The AI provider could not complete the request.") from exc
     except httpx.RequestError as exc:
