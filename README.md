@@ -100,7 +100,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for the Scrum workflow and Definition of
 
 ## Prepare a release
 
-Run `npm run check:release` with Node 24+, Python 3.12+, and Docker. It validates the application, production configuration, private-storage template, migrations, and backup recovery using disposable local services. It does not load production credentials or contact AWS/Gemini.
+Run `npm run check:release` with Node 24+, Python 3.12, and Docker. If `python3` is another version, set `CP317_CHECKS_PYTHON` to a Python 3.12 executable. It validates the application, production configuration, private-storage template, migrations, and backup recovery using disposable local services. It does not load production credentials or contact AWS/Gemini.
 
 After committing reviewed changes, run `npm run package:release`. The package contains the exact committed source, its frontend build, a checksum manifest, and the [AWS handoff](documentation/aws-handoff.md). The handoff provides private configuration, preflight, deployment, and two-account HTTP smoke commands. Live cloud acceptance remains separate.
 

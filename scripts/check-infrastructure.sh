@@ -3,6 +3,10 @@ set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 checks_python=${CP317_CHECKS_PYTHON:-python3}
+if ! "$checks_python" -c 'import sys; raise SystemExit(sys.version_info[:2] != (3, 12))'; then
+    printf 'Pinned infrastructure checks require Python 3.12; set CP317_CHECKS_PYTHON to its executable.\n' >&2
+    exit 1
+fi
 if ! "$checks_python" -c 'import cfnlint, guardpycfn' >/dev/null 2>&1; then
     printf 'Infrastructure checks need the pinned local tools. In your virtual environment, run:\n  python -m pip install -r infra/requirements-checks.txt\n' >&2
     exit 1

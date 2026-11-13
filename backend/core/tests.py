@@ -68,19 +68,18 @@ class DefaultApiSecurityTests(TestCase):
 
         self.assertEqual(response.status_code, 403)
 
+
 ### API key security tests.
 
 TEST_KEK_B64 = base64.urlsafe_b64encode(b"\x00" * 32).decode()
 
 
+@override_settings(LOCAL_KEK_B64=TEST_KEK_B64)
 class KekTestCase(TestCase):
     def setUp(self):
-        self._settings = override_settings(LOCAL_KEK_B64=TEST_KEK_B64)
-        self._settings.enable()
         _kek.cache_clear()
 
     def tearDown(self):
-        self._settings.disable()
         _kek.cache_clear()
 
 
@@ -91,20 +90,19 @@ class KekConfigTests(TestCase):
     def tearDown(self):
         _kek.cache_clear()
 
+    @override_settings(LOCAL_KEK_B64=None)
     def test_missing_setting_raises(self):
-        with override_settings(LOCAL_KEK_B64=""):
-            with self.assertRaises(KeyStorageError):
-                _kek()
+        with self.assertRaises(KeyStorageError):
+            _kek()
 
+    @override_settings(LOCAL_KEK_B64=base64.urlsafe_b64encode(b"short").decode())
     def test_wrong_length_raises(self):
-        bad = base64.urlsafe_b64encode(b"short").decode()
-        with override_settings(LOCAL_KEK_B64=bad):
-            with self.assertRaises(KeyStorageError):
-                _kek()
+        with self.assertRaises(KeyStorageError):
+            _kek()
 
+    @override_settings(LOCAL_KEK_B64=TEST_KEK_B64)
     def test_correct_length_returns_32_bytes(self):
-        with override_settings(LOCAL_KEK_B64=TEST_KEK_B64):
-            self.assertEqual(len(_kek()), 32)
+        self.assertEqual(len(_kek()), 32)
 
     def test_malformed_settings_are_rejected_without_echoing_them(self):
         for value in (None, 32, "!" * 44, "é" * 44, TEST_KEK_B64[:-1], TEST_KEK_B64 + "!"):

@@ -4,6 +4,10 @@ set -euo pipefail
 umask 077
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 checks_python=${CP317_CHECKS_PYTHON:-python3}
+if ! "$checks_python" -c 'import sys; raise SystemExit(sys.version_info[:2] != (3, 12))'; then
+    printf 'Release checks require Python 3.12; set CP317_CHECKS_PYTHON to its executable.\n' >&2
+    exit 1
+fi
 test_dir=$(mktemp -d)
 tag="cp317-release-check-$(basename "$test_dir" | tr '[:upper:].' '[:lower:]-')"
 db_created=false

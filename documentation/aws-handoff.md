@@ -17,7 +17,7 @@ Start with local review and the checks below. The remaining operator work is to 
 | `python3 scripts/package-release.py` | Packages clean committed source, frontend build and checksum manifest under `output/release`; does not deploy. |
 | [`scripts/smoke-deployment.py`](../scripts/smoke-deployment.py) | Explicit HTTP acceptance against a chosen hosted origin after release. |
 
-Use Python 3.12 or newer, Node 24 or newer, and a running Docker engine with Compose. Run the full local release check from the repository root:
+Use Python 3.12 for the pinned infrastructure tools, Node 24 or newer, and a running Docker engine with Compose. Set `CP317_CHECKS_PYTHON=/path/to/python3.12` if the default `python3` is a different version. The pinned Guard binding crashed under the tested macOS Python 3.14 runtime; checks reject unsupported runtimes before starting. Packaging and the HTTP smoke client support Python 3.12 or newer. Run the full local release check from the repository root:
 
 ```sh
 bash scripts/check-release.sh
