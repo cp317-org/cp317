@@ -243,7 +243,8 @@ class GeminiTests(SimpleTestCase):
         self.assertEqual([q["id"] for q in quiz["questions"]], ["q1", "q2", "q3", "q4", "q5"])
         self.assertEqual(self.sdk.models.generate_content.call_args.kwargs["config"].response_json_schema, gemini.QUIZ_SCHEMA)
 
-    def test_provider_failures_are_mapped_without_leaking_details(self):
+    @patch("core.gemini.logger")
+    def test_provider_failures_are_mapped_without_leaking_details(self, mock_logger):
         for failure, code in ((httpx.ReadTimeout("secret"), "timeout"), (httpx.ConnectError("secret"), "invalid_output"),
                               (errors.APIError(429, {"message": "secret"}), "unavailable"),
                               (errors.APIError(500, {"message": "secret"}), "unavailable")):
@@ -253,6 +254,7 @@ class GeminiTests(SimpleTestCase):
                     gemini.explain_note("note", [{"role": "user", "content": "Explain"}], api_key="dummy-key")
                 self.assertEqual(result.exception.code, code)
                 self.assertNotIn("secret", str(result.exception))
+                self.assertNotIn("secret", str(mock_logger.mock_calls))
 
     def test_invalid_or_oversized_provider_responses_are_rejected(self):
         for text in ("not json", "[]", '{"questions": []}', "x" * 65_537, ""):
