@@ -1,3 +1,5 @@
+import { ApiError, request } from './request'
+
 export type Mode = 'demo' | 'api'
 export type Note = { id: string; title: string; content: string; updated_at: string }
 export type NoteInput = { id?: string; title: string; content: string }
@@ -22,12 +24,6 @@ export interface StudyClient {
 }
 
 export const DEMO_STORAGE_KEY = 'cp317.study.demo.v1'
-const apiBase = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
-
-class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message) }
-}
-
 export type SessionUser = { id: string; username: string }
 
 function sessionUser(body: unknown): SessionUser {
@@ -40,7 +36,7 @@ function sessionUser(body: unknown): SessionUser {
 export async function getSession(): Promise<SessionUser | null> {
   try { return sessionUser(await request('/auth/me/')) }
   catch (error) {
-    if (error instanceof ApiError && error.status === 403) return null
+    if (error instanceof ApiError && [401, 403].includes(error.status)) return null
     throw error
   }
 }
@@ -56,7 +52,11 @@ export async function register(username: string, password: string): Promise<Sess
 }
 
 export async function signOut(): Promise<void> {
-  await request('/auth/logout/', 'POST', {})
+  try { await request('/auth/logout/', 'POST', {}) }
+  catch (error) {
+    // A second tab may already have ended the session. Confirm before clearing UI.
+    if (!(error instanceof ApiError) || ![401, 403].includes(error.status) || await getSession() !== null) throw error
+  }
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -106,60 +106,6 @@ function checked<T>(value: unknown, validate: (value: unknown) => value is T): T
 
 function arrayOf<T>(validate: (value: unknown) => value is T) {
   return (value: unknown): value is T[] => Array.isArray(value) && value.every(validate)
-}
-
-function csrfToken() {
-  const cookie = document.cookie.split('; ').find(value => value.startsWith('csrftoken='))
-  return cookie ? decodeURIComponent(cookie.slice('csrftoken='.length)) : ''
-}
-
-// DRF nests field errors. Keep the first useful correction visible, including
-// the instruction to start a new conversation when its history limit is reached.
-function firstValidationError(value: unknown, depth = 0): string | undefined {
-  if (typeof value === 'string') return value.slice(0, 500)
-  if (depth >= 4) return undefined
-  const children = Array.isArray(value) ? value : record(value) ? Object.values(value) : []
-  for (const child of children) {
-    const message = firstValidationError(child, depth + 1)
-    if (message) return message
-  }
-}
-
-async function request(path: string, method = 'GET', body?: unknown): Promise<unknown> {
-  try {
-    const headers: Record<string, string> = { Accept: 'application/json' }
-    if (body !== undefined) {
-      headers['Content-Type'] = 'application/json'
-      const csrf = csrfToken()
-      if (csrf) headers['X-CSRFToken'] = csrf
-    }
-    const response = await fetch(`${apiBase}${path}`, {
-      method, headers, credentials: 'include',
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    })
-    if (!response.ok) {
-      const body: unknown = await response.json().catch(() => null)
-      if (record(body) && nonempty(body.detail) && body.detail.length <= 1000) {
-        const correction = response.status === 400 ? firstValidationError(body.errors) : undefined
-        throw new ApiError(response.status, `${body.detail}${correction ? ` ${correction}` : ''} (${response.status})`)
-      }
-      if (response.status === 401 || response.status === 403) {
-        throw new ApiError(response.status, 'Access denied. Sign in again and check that this item belongs to your account.')
-      }
-      if (response.status === 404) {
-        throw new Error('This item or service could not be found (404). Try refreshing your library.')
-      }
-      throw new ApiError(response.status, `The request failed (${response.status}). Your changes have not been confirmed; refresh the library before repeating a save.`)
-    }
-    try {
-      return await response.json()
-    } catch {
-      throw new Error('Studyspace is temporarily unavailable. Please try again.')
-    }
-  } catch (error) {
-    if (error instanceof TypeError) throw new Error('Cannot connect to Studyspace. Check your connection and try again.')
-    throw error
-  }
 }
 
 type DemoData = { notes: Note[]; quizzes: Quiz[] }

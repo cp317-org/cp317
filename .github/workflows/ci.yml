@@ -1,10 +1,11 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
-    branches: [main, develop]
+    branches: ['**']
   pull_request:
-    branches: [main, develop, 'codex/**']
+    branches: [main, develop, 'release/**']
 
 permissions:
   contents: read
@@ -68,6 +69,10 @@ jobs:
       - run: python manage.py makemigrations --check --dry-run
       - run: python manage.py migrate --noinput
       - run: python manage.py test
+      - name: Production middleware and migration upgrade checks
+        env:
+          CP317_DISPOSABLE_TESTS: "1"
+        run: python ../scripts/test_production.py
 
   compose:
     runs-on: ubuntu-latest
@@ -80,6 +85,10 @@ jobs:
       - name: Prepare local configuration
         run: node --input-type=module -e "import {ensureLocalEnvironment} from './scripts/environment.mjs'; ensureLocalEnvironment(process.cwd());"
       - run: docker compose config --quiet
+      - name: Validate production Compose and the pinned Caddy configuration
+        run: bash scripts/check-production-config.sh
+      - name: Verify backups against disposable PostgreSQL
+        run: bash scripts/test-backup.sh
       - run: docker compose up --build --wait --wait-timeout 180
       - name: Check browser entrypoint and proxied database health
         # A running frontend container may reset requests while Vite starts.

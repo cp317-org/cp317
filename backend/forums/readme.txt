@@ -1,88 +1,40 @@
-## Forums App (`backend/forums/`)
+Forums and groups
+=================
 
-I have separated the forums functionality into its own isolated app to keep `core` from becoming a massive file and to prevent merge conflicts. 
+This Django app owns groups, membership, discussions, nested replies, reports,
+and moderation. All endpoints require a signed-in session; writes require CSRF.
 
-**This folder is purely for organization.** The frontend still talks to a single unified API (e.g., `/api/forums/`).
+Routes under /api/forums/:
+- groups/ GET lists visible groups; POST creates a group and its owner membership.
+- groups/<id>/ GET reads a visible group; PATCH lets its owner edit metadata.
+- groups/<id>/membership/ POST joins a public group; DELETE leaves a group.
+- groups/<id>/members/ GET lists members; POST lets the owner add an existing user.
+- groups/<id>/members/<membership-id>/ PATCH changes a role; DELETE removes a member.
+  Only the owner manages members; their own membership cannot be changed or removed.
+- posts/ GET lists visible posts (optional ?group=<id>); POST creates a post.
+- posts/<id>/comments/ GET lists visible replies; POST creates a comment or nested reply.
+- reports/ POST reports one visible post, comment, or resource with a reason.
+  GET returns the caller's moderation queue (?resolved=false, true, or all).
+- reports/<id>/ PATCH accepts {"action":"remove"} or {"action":"dismiss"}.
 
-### How to add features
-When building out the forums, put your new Python modules in this folder:
-*   `backend/forums/models.py` (Database tables for threads, posts, etc.)
-*   `backend/forums/serializers.py` (Data validation for the API)
-*   `backend/forums/views.py` (The logic for handling requests)
+Group tags are an array of at most ten strings, each at most fifty characters.
+Visibility is public or private. Public groups can be read by signed-in users;
+private groups can be read only by members, their owner, or staff. Posting and
+replying within a group requires membership (or staff access). Owners add users
+to private groups by username; there is no invitation service.
 
-### How Routing Works
-Even though `forums` is a sibling to `core`, you do not need to touch the root project `urls.py` anymore. 
+Staff moderate all reports. Group owners, co-owners, and moderators moderate only
+reports on their group's content. Removal hides content while preserving it and
+the report for review. Resolution records its action, time, and moderator.
 
-`core/urls.py` acts as the master router and includes this app using:
-```python
-path("forums/", include("forums.urls")),
+permissions.py supplies the shared visibility and role rules used by the resources
+app. Files inherit their discussion's visibility. Reply parents must belong to the
+same visible discussion and must not be removed. Reports require exactly one target,
+enforced by both serializer validation and a database constraint.
 
-We should also consider at some point refactoring / re-evaluating what we should keep in backend/core
+Run the automated group, reply, privacy, and moderation checks with:
+    python manage.py test forums
 
-# FORUMS APP DOCUMENTATION
-
-We have separated the forums functionality into an isolated app. 
-This folder is purely for organization. The frontend still talks to a single unified API.
-
---------------------------------------------------------------------------------
-1. REQUIRED FILE STRUCTURE (Inside backend/forums/)
---------------------------------------------------------------------------------
-
-backend/
-├── config/                      <-- Project settings
-│   └── settings.py              <-- [MODIFIED]
-│
-├── core/                        <-- Main API router
-│   └── urls.py                  <-- [MODIFIED]
-│
-└── forums/                      <-- NEW APP FOLDER
-    ├── __init__.py              (Empty file)
-    ├── admin.py                 (Register models for admin panel)
-    ├── apps.py                  (App configuration)
-    ├── models.py                <-- [ADD YOUR DATABASE TABLES HERE]
-    ├── serializers.py           <-- [ADD YOUR DATA VALIDATION HERE]
-    ├── views.py                 <-- [ADD YOUR REQUEST LOGIC HERE]
-    └── urls.py                  <-- [ADD YOUR FORUM ROUTES HERE]
-
-
---------------------------------------------------------------------------------
-2. MODIFIED FILES IN CONFIG AND CORE
---------------------------------------------------------------------------------
-
-To make the forums app work, exactly TWO existing files were modified.
-
---- FILE 1: backend/config/settings.py ---
-We must tell Django the app exists by adding it to INSTALLED_APPS.
-
-INSTALLED_APPS = [
-    'django.contrib.admin',
-    'django.contrib.auth',
-    # ... other apps ...
-    'rest_framework',
-    
-    # Local Apps
-    'core',
-    'forums',  <--- ADDED THIS LINE
-]
-
-
---- FILE 2: backend/core/urls.py ---
-We must route traffic from the main API to the forums app.
-
-from django.urls import path, include <--- slightly different import
-from . import auth_views, views
-
-urlpatterns = [
-    # Existing Auth Routes
-    
-    # Existing Core Routes
-    
-    # NEW FORUMS ROUTE
-    # This catches any request starting with /api/forums/ 
-    # and passes it to forums/urls.py
-    path("forums/", include("forums.urls")),  <--- ADDED THIS LINE
-]
-
-
-Run tests using:
-docker compose exec backend python manage.py test forums
+Migrations 0004 and 0005 convert legacy group tags, add visibility, connect resource
+reports, and add resolution fields. Migration 0005 depends on resources.0001_initial.
+The feed remains an array for existing clients; pagination is not implemented.

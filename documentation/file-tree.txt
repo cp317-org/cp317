@@ -1,8 +1,8 @@
 CP317 repository file tree
-Updated: November 1, 2026
+Updated: November 13, 2026
 
-Tracked source and documentation only. Local environment files, installed
-dependencies, build output, generated screenshots, and course artifacts are omitted.
+Tracked source and documentation only. Local configuration, dependencies,
+runtime uploads, generated output and review artifacts are omitted.
 
 cp317/
 |-- .github/
@@ -25,6 +25,7 @@ cp317/
 |   |-- core/
 |   |   |-- migrations/
 |   |   |   |-- 0001_initial.py
+|   |   |   |-- 0002_username_case_unique.py
 |   |   |   `-- __init__.py
 |   |   |-- __init__.py
 |   |   |-- admin.py
@@ -34,10 +35,46 @@ cp317/
 |   |   |-- gemini.py
 |   |   |-- models.py
 |   |   |-- serializers.py
+|   |   |-- test_ai_failures.py
 |   |   |-- test_production.py
+|   |   |-- test_registration.py
 |   |   |-- test_study.py
 |   |   |-- tests.py
 |   |   |-- throttles.py
+|   |   |-- urls.py
+|   |   `-- views.py
+|   |-- forums/
+|   |   |-- migrations/
+|   |   |   |-- 0001_initial.py
+|   |   |   |-- 0002_forum_post_fields.py
+|   |   |   |-- 0003_comment_parent.py
+|   |   |   |-- 0004_group_visibility_and_tags.py
+|   |   |   |-- 0005_report_resource_target.py
+|   |   |   `-- __init__.py
+|   |   |-- __init__.py
+|   |   |-- admin.py
+|   |   |-- apps.py
+|   |   |-- models.py
+|   |   |-- permissions.py
+|   |   |-- readme.txt
+|   |   |-- serializers.py
+|   |   |-- test_groups.py
+|   |   |-- test_migrations.py
+|   |   |-- test_moderation.py
+|   |   |-- tests.py
+|   |   |-- urls.py
+|   |   `-- views.py
+|   |-- resources/
+|   |   |-- migrations/
+|   |   |   |-- 0001_initial.py
+|   |   |   `-- __init__.py
+|   |   |-- __init__.py
+|   |   |-- admin.py
+|   |   |-- apps.py
+|   |   |-- models.py
+|   |   |-- serializers.py
+|   |   |-- storage.py
+|   |   |-- tests.py
 |   |   |-- urls.py
 |   |   `-- views.py
 |   |-- .dockerignore
@@ -52,31 +89,96 @@ cp317/
 |   |-- deployment.md
 |   |-- file-tree.txt
 |   |-- frontend-api.md
-|   `-- sprint-1.md
+|   |-- sprint-1.md
+|   `-- sprint-2-readiness.md
 |-- frontend/
 |   |-- src/
+|   |   |-- app/
+|   |   |   |-- ApiSession.test.tsx
+|   |   |   |-- ApiSession.tsx
+|   |   |   |-- ApplicationShell.tsx
+|   |   |   |-- CollaborationRoutes.test.tsx
+|   |   |   |-- CollaborationRoutes.tsx
+|   |   |   |-- HealthStatus.test.tsx
+|   |   |   `-- HealthStatus.tsx
 |   |   |-- assets/
 |   |   |   `-- fonts/
 |   |   |       |-- Geist-Variable.ttf
 |   |   |       `-- OFL.txt
+|   |   |-- features/
+|   |   |   |-- communities/
+|   |   |   |   |-- Communities.integration.test.tsx
+|   |   |   |   |-- CommunitiesPage.tsx
+|   |   |   |   |-- CommunityCard.tsx
+|   |   |   |   |-- CommunityMembers.test.tsx
+|   |   |   |   |-- CommunityMembers.tsx
+|   |   |   |   |-- CommunityPage.tsx
+|   |   |   |   |-- CreateCommunityModal.tsx
+|   |   |   |   |-- index.ts
+|   |   |   |   |-- selectors.ts
+|   |   |   |   |-- types.ts
+|   |   |   |   `-- useCommunities.ts
+|   |   |   |-- discussions/
+|   |   |   |   |-- CreatePostModal.tsx
+|   |   |   |   |-- DiscussionFeed.tsx
+|   |   |   |   |-- DiscussionPage.tsx
+|   |   |   |   |-- DiscussionPost.tsx
+|   |   |   |   |-- DiscussionsPage.tsx
+|   |   |   |   |-- ModerationPanel.test.tsx
+|   |   |   |   |-- ModerationPanel.tsx
+|   |   |   |   |-- PostComments.test.tsx
+|   |   |   |   |-- PostComments.tsx
+|   |   |   |   |-- ReportControl.test.tsx
+|   |   |   |   |-- ReportControl.tsx
+|   |   |   |   |-- SharedResources.test.tsx
+|   |   |   |   |-- SharedResources.tsx
+|   |   |   |   |-- index.ts
+|   |   |   |   |-- selectors.ts
+|   |   |   |   |-- types.ts
+|   |   |   |   |-- useDiscussions.test.ts
+|   |   |   |   `-- useDiscussions.ts
+|   |   |   `-- workspace/
+|   |   |       |-- NoteEditor.tsx
+|   |   |       |-- NoteLibrary.tsx
+|   |   |       |-- QuizView.test.tsx
+|   |   |       |-- QuizView.tsx
+|   |   |       |-- StudyPanel.tsx
+|   |   |       |-- WorkspacePage.tsx
+|   |   |       |-- index.ts
+|   |   |       `-- useWorkspace.ts
+|   |   |-- shared/
+|   |   |   |-- api/
+|   |   |   |   |-- forum-client.test.ts
+|   |   |   |   |-- forum-client.ts
+|   |   |   |   |-- request.test.ts
+|   |   |   |   |-- request.ts
+|   |   |   |   |-- resources-client.ts
+|   |   |   |   |-- study-client.test.ts
+|   |   |   |   `-- study-client.ts
+|   |   |   |-- components/
+|   |   |   |   |-- Avatar.tsx
+|   |   |   |   |-- Brand.tsx
+|   |   |   |   |-- Button.tsx
+|   |   |   |   |-- Icon.tsx
+|   |   |   |   |-- Markdown.test.tsx
+|   |   |   |   |-- Markdown.tsx
+|   |   |   |   |-- Modal.tsx
+|   |   |   |   |-- Navigation.tsx
+|   |   |   |   |-- SearchToolbar.tsx
+|   |   |   |   `-- Tags.tsx
+|   |   |   |-- styles/
+|   |   |   |   |-- collaboration.css
+|   |   |   |   |-- styles.css
+|   |   |   |   `-- theme.css
+|   |   |   `-- utils/
+|   |   |       |-- format.ts
+|   |   |       `-- tags.ts
 |   |   |-- test/
 |   |   |   `-- setup.ts
-|   |   |-- ApiSession.test.tsx
-|   |   |-- ApiSession.tsx
+|   |   |-- App.navigation.test.tsx
 |   |   |-- App.test.tsx
 |   |   |-- App.tsx
-|   |   |-- Brand.tsx
-|   |   |-- HealthStatus.test.tsx
-|   |   |-- HealthStatus.tsx
-|   |   |-- Markdown.test.tsx
-|   |   |-- Markdown.tsx
-|   |   |-- QuizView.test.tsx
-|   |   |-- QuizView.tsx
-|   |   |-- StudyPanel.tsx
-|   |   |-- main.tsx
-|   |   |-- study-client.test.ts
-|   |   |-- study-client.ts
-|   |   `-- styles.css
+|   |   `-- main.tsx
 |   |-- .env.example
 |   |-- index.html
 |   |-- package.json
@@ -91,16 +193,18 @@ cp317/
 |   |-- frontend.Dockerfile
 |   `-- production.env.example
 |-- scripts/
+|   |-- check-production-config.sh
 |   |-- dev.mjs
 |   |-- environment.mjs
 |   |-- environment.test.mjs
 |   |-- production.sh
-|   `-- production.test.mjs
+|   |-- production.test.mjs
+|   |-- test-backup.sh
+|   `-- test_production.py
 |-- .dockerignore
 |-- .env.example
 |-- .gitignore
 |-- .nvmrc
-|-- AGENTS.md
 |-- CONTRIBUTING.md
 |-- README.md
 |-- amplify.yml
@@ -111,35 +215,22 @@ cp317/
 
 Where to start
 --------------
-README.md: installation, account setup, configuration, and local startup.
-CONTRIBUTING.md: team workflow and Definition of Done.
-documentation/README.md: guide to the documentation in this folder.
-documentation/backend-plan.md: schema, request flow, design decisions, and evidence.
-documentation/frontend-api.md: the frontend/backend contract.
-documentation/sprint-1.md: recorded scope and outstanding acceptance work.
-documentation/deployment.md: production inventory, release/recovery runbook, and Gemini setup.
-amplify.yml: Amplify builds from the repository root and publishes frontend/dist.
-backend/config/production.py: HTTPS, host validation, shared throttles, and static assets.
-backend/config/middleware.py: private no-store headers for API/admin responses.
-backend/core/urls.py: API routes and their views.
-backend/core/views.py: HTTP handling and ownership-scoped operations.
-backend/core/serializers.py: request and quiz validation.
-backend/core/models.py: persistent Note and Quiz models.
-backend/core/gemini.py: provider calls and safe AI failures.
-frontend/src/App.tsx: the notes, library, and practice workspace.
-frontend/src/ApiSession.tsx: authentication and private workspace lifecycle.
-frontend/src/study-client.ts: HTTP, CSRF, validation, and demo storage.
-frontend/src/styles.css: shared visual tokens and responsive layout.
-compose.yaml: local PostgreSQL, Django, startup check, and frontend services.
-compose.production.yaml: production Caddy, Gunicorn/Django, and private PostgreSQL.
-infra/Caddyfile: HTTPS API/admin routing and trusted CloudFront proxy headers.
-infra/cp317: server command wrapper that selects the active release and image tag.
-infra/cp317-backup: scheduled database dump, private logging, and 14-day retention.
-infra/cp317-backup.cron: daily backup schedule for a server using UTC.
-infra/cp317-backup.logrotate: private backup log rotation.
-infra/production.env.example: production variable names; actual secrets stay on the server.
-scripts/production.sh: release, backup, scratch restore verification, and status commands.
-scripts/production.test.mjs: regression checks for the production release command.
-.github/workflows/ci.yml: frontend, backend, and Compose verification.
+README.md: setup, account registration, local workspace and validation.
+documentation/sprint-2-readiness.md: findings, code evidence, checks and release gates.
+documentation/frontend-api.md: sessions, groups, membership, resources and moderation APIs.
+documentation/backend-plan.md: schema, request boundaries and dated implementation evidence.
+documentation/deployment.md: hosted release, recovery, storage and Gemini verification.
+backend/core/: authentication, private notes/quizzes and provider operations.
+backend/forums/: groups, memberships, visibility, discussion replies and report moderation.
+backend/resources/: authenticated Markdown/PDF uploads and local/S3 object storage.
+frontend/src/app/: application shell, session and collaboration routing.
+frontend/src/features/: study workspace, communities and discussions.
+frontend/src/shared/api/: shared request handling and backend clients.
+frontend/src/shared/styles/: active design tokens and page styles.
+scripts/production.sh: release, backup and scratch restore verification.
+scripts/test_production.py: production middleware and historical schema upgrade checks.
+scripts/test-backup.sh: disposable real PostgreSQL backup/restore harness.
+scripts/check-production-config.sh: production Compose and pinned Caddy validation.
+.github/workflows/ci.yml: all-branch frontend, backend and container checks.
 
-Update this reference whenever tracked files are added, removed, or moved.
+Update this reference whenever tracked files are added, removed or moved.

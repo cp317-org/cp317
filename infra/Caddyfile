@@ -10,8 +10,13 @@
     header -Server
 
     @application path /api/* /admin/* /static/*
+    @resource_upload path /api/resources/*
+    @ordinary_request not path /api/resources/*
     handle @application {
-        request_body {
+        request_body @resource_upload {
+            max_size 11MB
+        }
+        request_body @ordinary_request {
             max_size 2MB
         }
         reverse_proxy backend:8000 {

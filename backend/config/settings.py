@@ -35,6 +35,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "core",
     "forums",
+    "resources",
 ]
 
 MIDDLEWARE = [
@@ -105,6 +106,15 @@ CSRF_FAILURE_VIEW = "core.errors.csrf_failure"
 DATA_UPLOAD_MAX_MEMORY_SIZE = 1_048_576
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip()
+GEMINI_TIMEOUT_SECONDS = float(os.environ.get("GEMINI_TIMEOUT_SECONDS", "60"))
+if not 0 < GEMINI_TIMEOUT_SECONDS <= 120:
+    raise ImproperlyConfigured("GEMINI_TIMEOUT_SECONDS must be greater than zero and at most 120.")
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "loggers": {"core.gemini": {"handlers": ["console"], "level": "INFO", "propagate": False}},
+}
 # shortcut: local-memory throttles suit single-process development only; configure
 # a shared cache and provider quotas before a multi-worker deployment.
 
@@ -119,3 +129,10 @@ USE_TZ = True
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+RESOURCE_STORAGE_BACKEND = os.environ.get("RESOURCE_STORAGE_BACKEND", "local")
+RESOURCE_STORAGE_ROOT = Path(os.environ.get("RESOURCE_STORAGE_ROOT", str(BASE_DIR / "media")))
+S3_BUCKET_NAME = os.environ.get("S3_BUCKET_NAME", "").strip()
+AWS_REGION = os.environ.get("AWS_REGION", "us-east-2")
+RESOURCE_MAX_BYTES = 10 * 1024 * 1024
+REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]["resource_upload"] = "10/min"

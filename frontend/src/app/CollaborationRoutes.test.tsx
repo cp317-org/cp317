@@ -85,7 +85,7 @@ describe('shared discussion pages', () => {
   })
 
   it('keeps the community list empty without hardcoded records', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json([])))
+    vi.stubGlobal('fetch', vi.fn(async () => json([])))
     render(<CollaborationRoutes section="communities" />)
 
     await screen.findByText('No communities match. Try another search or create a community.')

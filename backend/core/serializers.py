@@ -118,17 +118,21 @@ class RegisterSerializer(serializers.Serializer):
     password = TextField(max_length=4096, write_only=True)
 
     def validate_username(self, value):
-        value = value.strip()
+        value = User.normalize_username(value.strip())
+        try:
+            User._meta.get_field("username").run_validators(value)
+        except ValidationError as exc:
+            raise serializers.ValidationError(list(exc.messages))
         if User.objects.filter(username__iexact=value).exists():
             raise serializers.ValidationError("A user with that username already exists.")
         return value
 
-    def validate_password(self, value):
+    def validate(self, attrs):
         try:
-            validate_password(value)
+            validate_password(attrs["password"], user=User(username=attrs["username"]))
         except ValidationError as exc:
-            raise serializers.ValidationError(list(exc.messages))
-        return value
+            raise serializers.ValidationError({"password": list(exc.messages)})
+        return attrs
 
     def create(self, validated_data):
         return User.objects.create_user(**validated_data)

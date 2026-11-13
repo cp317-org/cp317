@@ -21,7 +21,7 @@ export function ReportControl({ target, author, currentUsername, reportable }: {
 
   return <>
     <Button className="button quiet report-trigger" onClick={() => setOpen(true)}>
-      Report {target.kind === 'post' ? 'post' : 'comment'}
+      Report {target.kind === 'resource' ? 'file' : target.kind}
     </Button>
     {open && <ReportDialog target={target} close={() => setOpen(false)} />}
   </>
@@ -39,7 +39,7 @@ function ReportDialog({ target, close }: { target: ReportTarget; close: () => vo
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [submitted, setSubmitted] = useState(false)
-  const label = target.kind === 'post' ? 'forum post' : 'comment'
+  const label = target.kind === 'post' ? 'forum post' : target.kind === 'resource' ? 'shared file' : 'comment'
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -56,13 +56,13 @@ function ReportDialog({ target, close }: { target: ReportTarget; close: () => vo
     }
   }
 
-  return <Modal title={`Report ${label}`} close={close}>
+  return <Modal title={`Report ${label}`} close={close} busy={busy}>
     {submitted ? <div className="report-confirmation">
       <p role="status">Your report was submitted. Thank you for helping keep the community safe.</p>
       <Button className="button primary" onClick={close}>Done</Button>
     </div> : <form className="community-form report-form" onSubmit={event => void submit(event)}>
       <p className="text-muted">Tell us why this {label} should be reviewed.</p>
-      <label htmlFor="report-reason">Reason<textarea id="report-reason" required rows={5} value={reason} onChange={event => setReason(event.target.value)} /></label>
+      <label htmlFor="report-reason">Reason<textarea maxLength={4000} disabled={busy} id="report-reason" required rows={5} value={reason} onChange={event => setReason(event.target.value)} /></label>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="community-actions">
         <Button type="button" className="button quiet" disabled={busy} onClick={close}>Cancel</Button>

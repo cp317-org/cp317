@@ -4,7 +4,7 @@ from .models import Group, GroupMembership, Forum, Comment, Report, UserFollowsU
 
 @admin.register(Group)
 class GroupAdmin(admin.ModelAdmin):
-    list_display = ["name", "owner", "created_at"]
+    list_display = ["name", "owner", "visibility", "created_at"]
     search_fields = ["name", "description", "tags"]
     readonly_fields = ["id", "created_at"]
 
@@ -35,11 +35,13 @@ class CommentAdmin(admin.ModelAdmin):
 
 @admin.register(Report)
 class ReportAdmin(admin.ModelAdmin):
-    list_display = ["reporter", "forum", "comment", "reason", "is_resolved", "created_at"]
+    list_display = ["reporter", "forum", "comment", "resource", "reason", "is_resolved", "created_at"]
     list_filter = ["is_resolved", "created_at"]
     search_fields = ["reason", "reporter__username"]
-    readonly_fields = ["id", "created_at"]
-    list_editable = ["is_resolved"]
+    readonly_fields = ["id", "reporter", "forum", "comment", "resource", "reason", "created_at", "is_resolved", "resolved_by", "resolved_at", "resolution"]
+
+    def has_add_permission(self, request):
+        return False
 
 
 @admin.register(UserFollowsUser)

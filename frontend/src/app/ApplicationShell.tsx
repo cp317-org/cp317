@@ -12,7 +12,7 @@ export function ApplicationShell({ mode, onModeChange, username, onSignOut }: { 
   const [section, setSection] = useState<Section>('workspace')
   // Keep each feature mounted while navigating so drafts and local data survive.
   const workspace = useWorkspace(mode, onSignOut)
-  const { saving, logout, canLeave } = workspace
+  const { saving, logout, logoutError, canLeave } = workspace
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main">Skip to workspace</a>
@@ -32,6 +32,7 @@ export function ApplicationShell({ mode, onModeChange, username, onSignOut }: { 
           </label>}
         </div>
       </header>
+      {logoutError && <p role="alert" className="error">{logoutError}</p>}
       <div className="mode-banner" hidden={section !== 'workspace'}>
         <span className="status-dot" aria-hidden="true" />
         {mode === 'demo'
@@ -39,9 +40,9 @@ export function ApplicationShell({ mode, onModeChange, username, onSignOut }: { 
           : 'Your workspace · Notes and saved quizzes are private to your account.'}
       </div>
 
-      <div hidden={section === 'workspace'}>{section !== 'workspace' && (mode === 'api' && username
-        ? <CollaborationRoutes active section={section === 'communities' ? 'communities' : 'discussions'} username={username} />
-        : <main id="main" tabIndex={-1} className="community-hub"><h1>Sign in to access shared discussions</h1><p className="text-muted">Forum posts and responses are shared through the account workspace.</p><Button className="button primary" onClick={() => onModeChange('api')}>Switch to account workspace</Button></main>)}</div>
+      <div hidden={section === 'workspace'}>{mode === 'api' && username
+        ? <CollaborationRoutes active={section !== 'workspace'} section={section === 'communities' ? 'communities' : 'discussions'} username={username} />
+        : section !== 'workspace' && <main id="main" tabIndex={-1} className="community-hub"><h1>Sign in to access shared discussions</h1><p className="text-muted">Forum posts and responses are shared through the account workspace.</p><Button className="button primary" onClick={() => onModeChange('api')}>Switch to account workspace</Button></main>}</div>
       <WorkspacePage model={workspace} mode={mode} active={section === 'workspace'} />
     </div>
   )

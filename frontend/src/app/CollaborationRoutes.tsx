@@ -1,5 +1,6 @@
 import { Button } from '../shared/components/Button'
 import { useState } from 'react'
+import { ModerationPanel } from '../features/discussions/ModerationPanel'
 import { Icon } from '../shared/components/Icon'
 import { DiscussionsPage, DiscussionPage, CreatePostModal, useDiscussions } from '../features/discussions'
 import { CommunitiesPage, CommunityPage, CreateCommunityModal, useCommunities } from '../features/communities'
@@ -10,7 +11,10 @@ type Props = { active?: boolean; section: 'discussions' | 'communities'; usernam
 export function CollaborationRoutes({ section, username, active = true }: Props) {
   const Heading = active ? 'h1' : 'h2'
   const discussions = useDiscussions(active)
-  const communities = useCommunities()
+  const communities = useCommunities(active)
+  const [reviewing, setReviewing] = useState(false)
+  const [moderationRevision, setModerationRevision] = useState(0)
+  const [modalGroupId, setModalGroupId] = useState<string | undefined>()
   const [selectedPost, setSelectedPost] = useState('')
   const [selectedCommunity, setSelectedCommunity] = useState('')
   const [search, setSearch] = useState('')
@@ -22,11 +26,17 @@ export function CollaborationRoutes({ section, username, active = true }: Props)
     setSelectedPost('')
     setSelectedCommunity('')
     setSearch('')
+    setReviewing(false)
   }
 
   const community = communities.communities.find(item => item.id === selectedCommunity)
   const post = discussions.posts.find(item => item.id === selectedPost)
-  const restricted = community?.visibility === 'Private' && !community.joined
+  const postingCommunity = community ?? communities.communities.find(item => item.id === post?.communityId)
+  const restricted = Boolean((community || post?.communityId) && !postingCommunity?.can_post)
+  function openPostModal(kind: 'post' | 'question') {
+    setModalGroupId(postingCommunity?.id)
+    setModal(kind)
+  }
   const browsingCommunities = section === 'communities' && !community && !post
 
   function openCommunity(id: string) {
@@ -48,32 +58,35 @@ export function CollaborationRoutes({ section, username, active = true }: Props)
         <p className="text-muted">{post ? 'Keep the conversation going.' : section === 'discussions' ? 'Ask, share, and work through it together.' : 'Find your course. Meet your study group.'}</p>
       </div>
       <div className="community-actions">
-        <Button className={browsingCommunities ? 'button primary' : 'button secondary'} onClick={() => setModal('community')}><Icon name="communities" />Create Community</Button>
+        <Button onClick={() => setReviewing(value => !value)}>{reviewing ? 'Close report review' : 'Review reports'}</Button>
+        <Button className={browsingCommunities ? 'button primary' : 'button secondary'} disabled={communities.loading} onClick={() => setModal('community')}><Icon name="communities" />Create Community</Button>
         {!restricted && <>
-          <Button className="button secondary" onClick={() => setModal('question')}><Icon name="question" />Ask a Question</Button>
-          <Button className={browsingCommunities ? 'button secondary' : 'button primary'} onClick={() => setModal('post')}><Icon name="plus" />Create Post</Button>
+          <Button className="button secondary" onClick={() => openPostModal('question')}><Icon name="question" />Ask a Question</Button>
+          <Button className={browsingCommunities ? 'button secondary' : 'button primary'} onClick={() => openPostModal('post')}><Icon name="plus" />Create Post</Button>
         </>}
       </div>
     </div>
+    {reviewing && <ModerationPanel changed={() => { discussions.retry(); setModerationRevision(value => value + 1) }} />}
+    {communities.error && <p className="error" role="alert">{communities.error} <Button onClick={communities.retry}>Retry communities</Button></p>}
+    {communities.loading && <p role="status">Loading communities…</p>}
     {(post || community) && <Button className="button quiet" onClick={() => {
       if (post) setSelectedPost('')
       else setSelectedCommunity('')
       setSearch('')
     }}>← Back to {post && community ? community.name : section}</Button>}
 
-    {post ? <DiscussionPage post={post} community={communities.communities.find(item => item.id === post.communityId)} model={discussions} openCommunity={openCommunity} currentUsername={username} />
-      : community ? <CommunityPage community={community} join={() => communities.toggleMembership(community.id)}>{feed}</CommunityPage>
+    {post ? <DiscussionPage post={post} community={communities.communities.find(item => item.id === post.communityId)} model={discussions} openCommunity={openCommunity} currentUsername={username} refreshVersion={moderationRevision} />
+      : community ? <CommunityPage community={community} busy={communities.busy} changed={communities.retry} join={() => { void communities.toggleMembership(community.id).then(changed => { if (changed) discussions.retry() }) }}>{feed}</CommunityPage>
         : section === 'communities' ? <CommunitiesPage model={communities} search={search} onSearch={setSearch} openCommunity={openCommunity} />
           : feed}
 
-    {(modal === 'post' || modal === 'question') && <CreatePostModal question={modal === 'question'} close={() => setModal(null)} submit={async input => {
-      const created = await discussions.createPost(input)
-      setSelectedCommunity('')
+    {(modal === 'post' || modal === 'question') && <CreatePostModal audience={postingCommunity ? `${postingCommunity.name} · ${postingCommunity.visibility === 'private' ? 'Members only' : 'Public community'}` : 'General discussions · All signed-in students'} question={modal === 'question'} close={() => setModal(null)} submit={async input => {
+      const created = await discussions.createPost(input, modalGroupId)
       setSelectedPost(created.id)
       setModal(null)
     }} />}
-    {modal === 'community' && <CreateCommunityModal close={() => setModal(null)} submit={input => {
-      const created = communities.createCommunity(input)
+    {modal === 'community' && <CreateCommunityModal close={() => setModal(null)} submit={async input => {
+      const created = await communities.createCommunity(input)
       openCommunity(created.id)
       setModal(null)
     }} />}

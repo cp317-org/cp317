@@ -1,9 +1,10 @@
 # Team documentation
 
-Start here when joining the project or reviewing the Sprint 1 implementation.
+Start here when joining the project or reviewing the Sprint 2 implementation.
 
 | Document | What it explains |
 | --- | --- |
+| [Sprint 2 readiness](sprint-2-readiness.md) | Audit findings with code links, fixes, test evidence, teammate-work preservation, and cloud release gates. |
 | [File tree](file-tree.txt) | The tracked repository structure and the main entry points, in plain text. |
 | [Backend plan and implementation](backend-plan.md) | Database schema, view boundaries, request flow, validation, design decisions, and acceptance evidence. |
 | [Frontend API contract](frontend-api.md) | Request and response shapes, sessions, error handling, and frontend integration behavior. |
@@ -12,4 +13,4 @@ Start here when joining the project or reviewing the Sprint 1 implementation.
 
 Use the root [README](../README.md) for installation and local startup. Use [CONTRIBUTING](../CONTRIBUTING.md) for the team workflow and Definition of Done. Keep the file tree updated when tracked files move or new files are added. Generated output, dependencies, secrets, and local course artifacts are intentionally excluded.
 
-Implementation and a merged PR do not by themselves establish a completed sprint story. Real Gemini verification, staging, and the remaining acceptance criteria are tracked in the backend document.
+Implementation and a merged PR do not by themselves establish a completed sprint story. Real Gemini verification, staging, and the remaining acceptance criteria are tracked in the Sprint 2 readiness document and deployment runbook.

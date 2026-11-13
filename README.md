@@ -1,8 +1,10 @@
 # Group 12 Education Platform
 
-CP317 web application for Markdown notes, AI note enhancement, quizzes, and later community and video features.
+CP317 web application for Markdown notes, AI study support, practice quizzes, communities, and discussion resources.
 
-This project uses React, Vite, and TypeScript for the frontend; Django 5.2 and Django REST Framework for the backend; and PostgreSQL for data. The Sprint 1 frontend supports Markdown notes, a searchable library, AI conversation, and saved practice quizzes. The backend provides session authentication, owned Markdown notes, saved quizzes, and callable Gemini chat/quiz services. The core application is [deployed on AWS](https://production.d3j5now5dnu5kv.amplifyapp.com); live Gemini features remain deferred until the backend key and model are supplied.
+This project uses React, Vite, and TypeScript for the frontend; Django 5.2 and Django REST Framework for the backend; and PostgreSQL for data. The application supports account registration and sign-in, private notes and saved quizzes, persistent public/private communities, memberships, threaded discussions, reporting and moderation, and Markdown/PDF resource sharing. Gemini chat and quiz services run on the backend with validation, deadlines, and capacity limits.
+
+An earlier core release is [deployed on AWS](https://production.d3j5now5dnu5kv.amplifyapp.com). The Sprint 2 changes are being reviewed locally; this link does not establish that the new features are deployed. See [Sprint 2 readiness](documentation/sprint-2-readiness.md) for code evidence, validation, and the remaining cloud checks.
 
 ## Try the frontend MVP
 
@@ -65,9 +67,11 @@ docker compose exec backend python manage.py migrate
 docker compose exec backend python manage.py createsuperuser
 ```
 
-Use the superuser to create ordinary student accounts in `/admin/`, then choose **Account workspace** in Studyspace and sign in. Students do not need staff access. Accounts are created explicitly; startup does not create a default administrator. If an earlier version created an `admin` account, reset its password with `docker compose exec backend python manage.py changepassword admin` before sharing the environment.
+Choose **Account workspace**, then **Create one** on the sign-in page to register an ordinary student account. A superuser can also manage accounts through `/admin/`. Students do not need staff access. Accounts are created explicitly; startup does not create a default administrator. If an earlier version created an `admin` account, reset its password with `docker compose exec backend python manage.py changepassword admin` before sharing the environment.
 
-Optional AI: set `GEMINI_API_KEY` and `GEMINI_MODEL` in the **repository-root `.env`** (beside `compose.yaml`), then recreate the backend with `docker compose up -d --force-recreate backend`. No key is needed for notes or saved quizzes. Never put the key in a `VITE_` variable. See the [deployment and Gemini handoff](documentation/deployment.md).
+Optional AI: set `GEMINI_API_KEY` and `GEMINI_MODEL` in the **repository-root `.env`** (beside `compose.yaml`), then recreate the backend with `docker compose up -d --force-recreate backend`. No key is needed for notes, saved quizzes, communities, or file sharing. `GEMINI_TIMEOUT_SECONDS` defaults to 60; at most two provider operations run concurrently per backend process. Never put the key in a `VITE_` variable. See the [deployment and Gemini handoff](documentation/deployment.md).
+
+Resources use private local files under `backend/media/` in development. Only metadata is stored in PostgreSQL. Uploads accept UTF-8 `.md` and PDF-signature `.pdf` files up to 10 MiB; downloads require access to the containing discussion. Production uses a private S3 bucket in `us-east-2`, configured separately as described in the [runbook](documentation/deployment.md#sprint-2-release-gates). Uploaded files are attachments and are not sent to Gemini.
 
 Compose waits for API readiness once at startup and then stops checking it. The API workspace also checks once when opened; later checks use **Check connection** / **Retry connection**. For a manual terminal check, run `curl --fail http://localhost:8000/api/health/`. There is no recurring API health polling.
 
@@ -84,13 +88,13 @@ npm run test:backend
 
 The backend tests use Docker. Include relevant manual acceptance checks in the pull request as well as automated results.
 
-CI reports three checks: `frontend`, `backend`, and `compose`. Frontend validation includes strict TypeScript checking, tests, and a production build. There is no separate lint command in this starter.
+CI runs on all branch pushes and reports three checks: `frontend`, `backend`, and `compose`. It also validates production configuration, upgrades an older schema, and verifies backups using disposable PostgreSQL databases. Frontend validation includes strict TypeScript checking, tests, and a production build. There is no separate lint command in this starter.
 
 ## Working together
 
 Start a short feature branch from an up-to-date `develop`, for example `feature/UI-1-notetaking`. Open its pull request against `develop`. Promote reviewed, tested changes from `develop` to `main` through a separate pull request.
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) for the Scrum workflow and Definition of Done, and [documentation/sprint-1.md](documentation/sprint-1.md) for the current backlog and missing infrastructure work.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for the Scrum workflow and Definition of Done, and [Sprint 2 readiness](documentation/sprint-2-readiness.md) for current findings and release gates. The [Sprint 1 plan](documentation/sprint-1.md) remains a historical scope record.
 
 ## Deployment boundary
 

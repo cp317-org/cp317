@@ -46,7 +46,7 @@ class SerializerTests(TestCase):
             "reason": "This is bad"
         })
         self.assertFalse(serializer.is_valid())
-        self.assertIn("You must report either a forum post or a comment.", str(serializer.errors))
+        self.assertIn("You must report either a forum post or a comment, or a shared file.", str(serializer.errors))
 
     def test_report_cannot_have_both_forum_and_comment(self):
         # Try to send a report with BOTH forum and comment
@@ -86,7 +86,7 @@ class ForumApiTests(APITestCase):
         }
 
     def test_post_creation_sets_owner_and_persists_ui_fields(self):
-        response = self.client.post(self.posts_url, self.post_payload(owner_username="bob", group="not-a-group"), format="json")
+        response = self.client.post(self.posts_url, self.post_payload(owner_username="bob"), format="json")
 
         self.assertEqual(response.status_code, 201)
         post = Forum.objects.get()
@@ -191,7 +191,7 @@ class ReportEndpointTests(APITestCase):
         }, format="json")
 
         self.assertEqual(missing.status_code, 400)
-        self.assertIn("You must report either a forum post or a comment.", str(missing.data))
+        self.assertIn("You must report either a forum post or a comment, or a shared file.", str(missing.data))
         self.assertEqual(conflicting.status_code, 400)
         self.assertIn("You cannot report a forum and a comment at the same time.", str(conflicting.data))
         self.assertEqual(Report.objects.count(), 0)

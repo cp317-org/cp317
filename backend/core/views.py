@@ -58,10 +58,11 @@ class NoteChatView(APIView):
         note = get_object_or_404(Note.objects.filter(owner=request.user), pk=pk)
         payload = ChatRequestSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
-        reply = gemini.explain_note(note.content, payload.validated_data["messages"])
-        output = ChatMessageSerializer(data=reply)
-        if not output.is_valid() or output.validated_data["role"] != "assistant":
-            raise gemini.AIError()
+        with gemini.operation("chat"):
+            reply = gemini.explain_note(note.content, payload.validated_data["messages"])
+            output = ChatMessageSerializer(data=reply)
+            if not output.is_valid() or output.validated_data["role"] != "assistant":
+                raise gemini.AIError()
         return Response(output.data)
 
 
@@ -73,11 +74,12 @@ class GenerateQuizView(APIView):
         note = get_object_or_404(Note.objects.filter(owner=request.user), pk=pk)
         payload = GenerateQuizRequestSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
-        generated = gemini.generate_quiz(note.content)
-        draft = QuizDraftSerializer(data={**generated, "note_id": str(note.pk)})
-        # Invalid provider output is a gateway error, not a client validation error.
-        if not draft.is_valid():
-            raise gemini.AIError()
+        with gemini.operation("quiz"):
+            generated = gemini.generate_quiz(note.content)
+            draft = QuizDraftSerializer(data={**generated, "note_id": str(note.pk)})
+            # Invalid provider output is a gateway error, not a client validation error.
+            if not draft.is_valid():
+                raise gemini.AIError()
         return Response(draft.data)
 
 

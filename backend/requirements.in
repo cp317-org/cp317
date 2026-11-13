@@ -4,3 +4,4 @@ psycopg[binary]>=3.2,<4
 google-genai>=1,<2
 gunicorn>=26.2,<27
 whitenoise>=6.12,<7
+boto3>=1.40,<2

@@ -1,13 +1,23 @@
-export type ReportTarget = { kind: 'post' | 'comment'; id: string }
+import { request } from './request'
+
+export type ReportTarget = { kind: 'post' | 'comment' | 'resource'; id: string }
 export type Report = {
   id: string
   reporter: string
   reporter_username: string
   forum: string | null
   comment: string | null
+  resource?: string | null
   reason: string
   is_resolved: boolean
   created_at: string
+  target_kind?: 'post' | 'comment' | 'resource'
+  target_title?: string
+  target_content?: string
+  target_author_username?: string
+  group?: string | null
+  group_name?: string | null
+  target_is_removed?: boolean
 }
 export type ForumCommentRecord = {
   id: string
@@ -35,18 +45,20 @@ export type ForumPostRecord = {
   created_at: string
   updated_at: string
 }
-export type NewForumPost = Pick<ForumPostRecord, 'title' | 'content' | 'category' | 'course' | 'tags'>
+export type NewForumPost = Pick<ForumPostRecord, 'title' | 'content' | 'category' | 'course' | 'tags'> & { group?: string }
+export type GroupRole = 'owner' | 'co-owner' | 'moderator' | 'member'
+export type GroupRecord = {
+  id: string; name: string; description: string; tags: string[]; visibility: 'public' | 'private'
+  owner_username: string; created_at: string; joined: boolean; member_count: number; role: GroupRole | null
+  can_post: boolean; can_view_members: boolean
+}
+export type GroupInput = Pick<GroupRecord, 'name' | 'description' | 'tags' | 'visibility'>
+export type GroupMember = { id: string; username: string; role: GroupRole }
 
-const apiBase = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 export function isReportableId(id: string) {
   return uuidPattern.test(id)
-}
-
-function csrfToken() {
-  const cookie = document.cookie.split('; ').find(value => value.startsWith('csrftoken='))
-  return cookie ? decodeURIComponent(cookie.slice('csrftoken='.length)) : ''
 }
 
 function isReport(value: unknown): value is Report {
@@ -58,16 +70,6 @@ function isReport(value: unknown): value is Report {
     (typeof report.comment === 'string' || report.comment === null) &&
     typeof report.reason === 'string' && typeof report.is_resolved === 'boolean' &&
     typeof report.created_at === 'string' && Number.isFinite(Date.parse(report.created_at))
-}
-
-function firstValidationMessage(value: unknown, depth = 0): string | undefined {
-  if (typeof value === 'string') return value.slice(0, 500)
-  if (depth >= 4) return undefined
-  const entries = Array.isArray(value) ? value : typeof value === 'object' && value !== null ? Object.values(value) : []
-  for (const entry of entries) {
-    const message = firstValidationMessage(entry, depth + 1)
-    if (message) return message
-  }
 }
 
 function isForumComment(value: unknown): value is ForumCommentRecord {
@@ -94,37 +96,7 @@ function isForumPost(value: unknown): value is ForumPostRecord {
 }
 
 async function requestForumApi<T>(path: string, validate: (value: unknown) => value is T, method = 'GET', body?: unknown): Promise<T> {
-  let response: Response
-  try {
-    const csrf = csrfToken()
-    response = await fetch(`${apiBase}${path}`, {
-      method,
-      credentials: 'include',
-      headers: {
-        Accept: 'application/json',
-        ...(body === undefined ? {} : {
-          'Content-Type': 'application/json',
-          ...(csrf ? { 'X-CSRFToken': csrf } : {}),
-        }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    })
-  } catch {
-    throw new Error('Cannot connect to Studyspace. Check your connection and try again.')
-  }
-  if (!response.ok) {
-    const errorBody: unknown = await response.json().catch(() => null)
-    if (response.status === 401 || response.status === 403) {
-      throw new Error('Access denied. Sign in again and check that your session is active.')
-    }
-    if (response.status === 400) {
-      throw new Error(firstValidationMessage(errorBody) || 'Check the submitted forum fields.')
-    }
-    const detail = typeof errorBody === 'object' && errorBody !== null && 'detail' in errorBody && typeof errorBody.detail === 'string'
-      ? errorBody.detail : `The forum request failed (${response.status}).`
-    throw new Error(detail)
-  }
-  const result: unknown = await response.json().catch(() => null)
+  const result = await request(path, method, body)
   if (!validate(result)) throw new Error('The server returned an unexpected forum response. Refresh and try again.')
   return result
 }
@@ -156,41 +128,35 @@ export async function submitReport(target: ReportTarget, reason: string): Promis
   if (!isReportableId(target.id)) throw new Error('This item is not connected to a reportable forum record yet.')
   if (!trimmedReason) throw new Error('Enter a reason for this report.')
 
-  let response: Response
-  try {
-    const csrf = csrfToken()
-    response = await fetch(`${apiBase}/forums/reports/`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        ...(csrf ? { 'X-CSRFToken': csrf } : {}),
-      },
-      body: JSON.stringify({ [target.kind === 'post' ? 'forum' : 'comment']: target.id, reason: trimmedReason }),
-    })
-  } catch {
-    throw new Error('Cannot connect to Studyspace. Check your connection and try again.')
-  }
-
-  if (!response.ok) {
-    const body: unknown = await response.json().catch(() => null)
-    const detail = typeof body === 'object' && body !== null && 'detail' in body && typeof body.detail === 'string'
-      ? body.detail : ''
-    if (response.status === 401 || response.status === 403) {
-      throw new Error('Access denied. Sign in again and check that your session is active.')
-    }
-    if (response.status === 400) {
-      throw new Error(firstValidationMessage(body) || detail || 'The report could not be validated.')
-    }
-    throw new Error(detail || `The report could not be submitted (${response.status}).`)
-  }
-
-  const result: unknown = await response.json().catch(() => null)
+  const field = target.kind === 'post' ? 'forum' : target.kind
+  const result = await request('/forums/reports/', 'POST', { [field]: target.id, reason: trimmedReason })
   if (!isReport(result) || result.reason !== trimmedReason ||
-      result[target.kind === 'post' ? 'forum' : 'comment'] !== target.id ||
-      result[target.kind === 'post' ? 'comment' : 'forum'] !== null) {
+      result[field] !== target.id || ['forum', 'comment', 'resource'].some(key => key !== field && result[key as 'forum' | 'comment' | 'resource'] != null)) {
     throw new Error('The server returned an unexpected report response. Check your reports before trying again.')
   }
   return result
 }
+
+function isGroup(value: unknown): value is GroupRecord {
+  if (!value || typeof value !== 'object') return false
+  const item = value as GroupRecord
+  return typeof item.id === 'string' && isReportableId(item.id) && typeof item.name === 'string' &&
+    typeof item.description === 'string' && Array.isArray(item.tags) && item.tags.every(tag => typeof tag === 'string') &&
+    ['public', 'private'].includes(item.visibility) && typeof item.joined === 'boolean' && Number.isInteger(item.member_count) &&
+    typeof item.can_post === 'boolean' && typeof item.can_view_members === 'boolean' &&
+    (item.role === null || ['owner', 'co-owner', 'moderator', 'member'].includes(item.role))
+}
+function isMember(value: unknown): value is GroupMember {
+  const item = value as GroupMember | null
+  return !!item && typeof item.id === 'string' && typeof item.username === 'string' && ['owner', 'co-owner', 'moderator', 'member'].includes(item.role)
+}
+export const listGroups = () => requestForumApi('/forums/groups/', (value): value is GroupRecord[] => Array.isArray(value) && value.every(isGroup))
+export const createGroup = (input: GroupInput) => requestForumApi('/forums/groups/', isGroup, 'POST', input)
+export const joinGroup = (id: string) => requestForumApi(`/forums/groups/${encodeURIComponent(id)}/membership/`, isGroup, 'POST', {})
+export const leaveGroup = (id: string) => request(`/forums/groups/${encodeURIComponent(id)}/membership/`, 'DELETE')
+export const listGroupMembers = (id: string) => requestForumApi(`/forums/groups/${encodeURIComponent(id)}/members/`, (value): value is GroupMember[] => Array.isArray(value) && value.every(isMember))
+export const addGroupMember = (id: string, username: string, role: GroupRole) => requestForumApi(`/forums/groups/${encodeURIComponent(id)}/members/`, isMember, 'POST', { username, role })
+export const changeGroupRole = (id: string, member: string, role: GroupRole) => requestForumApi(`/forums/groups/${encodeURIComponent(id)}/members/${encodeURIComponent(member)}/`, isMember, 'PATCH', { role })
+export const removeGroupMember = (id: string, member: string) => request(`/forums/groups/${encodeURIComponent(id)}/members/${encodeURIComponent(member)}/`, 'DELETE')
+export const listReports = () => requestForumApi('/forums/reports/', (value): value is Report[] => Array.isArray(value) && value.every(isReport))
+export const moderateReport = (id: string, action: 'remove' | 'dismiss') => requestForumApi(`/forums/reports/${encodeURIComponent(id)}/`, isReport, 'PATCH', { action })

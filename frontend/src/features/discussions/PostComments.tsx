@@ -49,7 +49,7 @@ function ResponseForm({ label, submitLabel, respond, cancel }: {
   }
 
   return <form className="community-form comment-reply-form" onSubmit={event => void submit(event)}>
-    <label>{label}<textarea required rows={3} value={body} maxLength={10000} onChange={event => setBody(event.target.value)} /></label>
+    <label>{label}<textarea disabled={busy} required rows={3} value={body} maxLength={10000} onChange={event => setBody(event.target.value)} /></label>
     {error && <p className="error" role="alert">{error}</p>}
     <div className="comment-reply-actions">
       <Button className="button primary" disabled={busy || !body.trim()}>{busy ? 'Submitting…' : submitLabel}</Button>
@@ -58,8 +58,9 @@ function ResponseForm({ label, submitLabel, respond, cancel }: {
   </form>
 }
 
-function CommentItem({ reply, respond }: {
+function CommentItem({ reply, respond, canRespond }: {
   reply: ThreadReply
+  canRespond: boolean
   respond: (parentId: string | null, body: string) => Promise<Reply>
 }) {
   const [replying, setReplying] = useState(false)
@@ -68,29 +69,30 @@ function CommentItem({ reply, respond }: {
     <div className="post-author"><Avatar name={reply.author} /><strong>{reply.author}</strong><time dateTime={reply.date}>{dateLabel(reply.date)}</time></div>
     <p>{reply.body}</p>
     <div className="comment-actions">
-      <Button type="button" className="button quiet" onClick={() => setReplying(open => !open)}>
+      <Button disabled={!canRespond} type="button" className="button quiet" onClick={() => setReplying(open => !open)}>
         {replying ? 'Close reply' : 'Reply'}
       </Button>
       <div className="post-report-action"><ReportControl target={{ kind: 'comment', id: reply.id }} reportable={reply.reportable === true} /></div>
     </div>
-    {replying && <ResponseForm
+    {replying && canRespond && <ResponseForm
       label={`Reply to ${reply.author}`}
       submitLabel="Submit reply"
       respond={body => respond(reply.id, body)}
       cancel={() => setReplying(false)}
     />}
     {reply.children.length > 0 && <div className="post-response-children">
-      {reply.children.map(child => <CommentItem key={child.id} reply={child} respond={respond} />)}
+      {reply.children.map(child => <CommentItem key={child.id} reply={child} respond={respond} canRespond={canRespond} />)}
     </div>}
   </article>
 }
 
-export function PostComments({ replies, respond, loading, error, retry }: {
+export function PostComments({ replies, respond, loading, error, retry, canRespond = true }: {
   replies: Reply[]
   respond: (parentId: string | null, body: string) => Promise<Reply>
   loading: boolean
   error: string
   retry: () => void
+  canRespond?: boolean
 }) {
   const thread = useMemo(() => makeThread(replies), [replies])
 
@@ -99,7 +101,7 @@ export function PostComments({ replies, respond, loading, error, retry }: {
     {loading && <p className="loading-state" role="status">Loading responses…</p>}
     {error && <div className="error" role="alert">{error} <Button className="button secondary" onClick={retry}>Retry responses</Button></div>}
     {!loading && !error && replies.length === 0 && <p className="text-muted">No responses yet. Help start the discussion.</p>}
-    {thread.map(reply => <CommentItem key={reply.id} reply={reply} respond={respond} />)}
-    <ResponseForm label="Your response" submitLabel="Submit response" respond={body => respond(null, body)} />
+    {thread.map(reply => <CommentItem key={reply.id} reply={reply} respond={respond} canRespond={canRespond} />)}
+    {canRespond ? <ResponseForm label="Your response" submitLabel="Submit response" respond={body => respond(null, body)} /> : <p className="text-muted">Join this community to respond or share files.</p>}
   </section>
 }

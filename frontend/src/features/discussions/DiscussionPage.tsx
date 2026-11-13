@@ -1,16 +1,18 @@
 import { useEffect } from 'react'
+import { SharedResources } from './SharedResources'
 import type { Community } from '../communities'
 import { DiscussionPost } from './DiscussionPost'
 import { PostComments } from './PostComments'
 import type { Post } from './types'
 import type { DiscussionsModel } from './useDiscussions'
 
-export function DiscussionPage({ post, community, model, openCommunity, currentUsername }: {
+export function DiscussionPage({ post, community, model, openCommunity, currentUsername, refreshVersion = 0 }: {
   post: Post
   community?: Community
   model: DiscussionsModel
   openCommunity: (id: string) => void
   currentUsername?: string
+  refreshVersion?: number
 }) {
   useEffect(() => { void model.loadComments(post.id) }, [post.id])
 
@@ -19,8 +21,9 @@ export function DiscussionPage({ post, community, model, openCommunity, currentU
       open={() => document.getElementById('responses')?.scrollIntoView()}
       openCommunity={() => openCommunity(post.communityId)}
     />
+    <SharedResources key={post.id} forum={post.id} canUpload={!post.communityId || community?.can_post === true} username={currentUsername} refreshVersion={refreshVersion} />
     <div id="responses">
-      <PostComments key={post.id} replies={post.replies}
+      <PostComments canRespond={!post.communityId || community?.can_post === true} key={post.id} replies={post.replies}
         respond={(parentId, body) => model.respond(post.id, body, parentId)}
         loading={model.commentsLoading} error={model.commentsError} retry={() => void model.loadComments(post.id)}
       />

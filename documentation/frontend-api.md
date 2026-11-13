@@ -1,21 +1,26 @@
-# Sprint 1 frontend and API contract
+# Frontend and API contract — Sprints 1 and 2
 
-The workspace implements the frontend interactions for UI-1, UI-7, UI-2, and UI-3 in [the Sprint 1 plan](sprint-1.md). The backend now implements the endpoints below, PostgreSQL models/migrations, and session endpoints. AI calls require backend-only Gemini configuration. This records the implementation contract; it does not mark workbook stories Done or establish cloud deployment.
+Updated November 13, 2026. The workspace retains UI-1, UI-7, UI-2, and UI-3 from [the Sprint 1 plan](sprint-1.md). Sprint 2 adds persisted discussions, community membership, role-based moderation, and Markdown/PDF sharing. The endpoints below are the implemented client/server contract. AI calls require backend-only Gemini configuration. This document does not mark workbook stories Done or establish cloud deployment; historical deployment evidence remains in the [production runbook](deployment.md#deployment-evidence).
 
 ## Try the frontend
 
-After `npm ci`, run `npm run dev --workspace frontend` to use the frontend alone at `http://localhost:5173`. The default **Demo** mode stores notes and saved quizzes in this browser under `cp317.study.demo.v1`. It seeds two example notes only when that storage entry is absent. Reloading preserves saved work. Demo chat and quiz generation use clearly labeled samples; they do not call an AI provider or save anything to the cloud.
+After `npm ci`, run `npm run dev --workspace frontend` to use the frontend alone at `http://localhost:5173`. The development-only **Browser demo** mode stores notes and saved quizzes in this browser under `cp317.study.demo.v1`. It seeds two example notes only when that storage entry is absent. Reloading preserves saved work. Demo chat and quiz generation use clearly labeled samples; they do not call an AI provider or save anything to the cloud.
 
-Use **API** mode to exercise real requests. A missing endpoint, failed save, invalid response, or authentication failure remains an error; the frontend never falls back to demo data. API mode restores a session or presents a sign-in form. Create ordinary student accounts through Django admin; staff permissions are not required to use the study API. `npm run dev` starts the existing Docker stack for integration work. The frontend can edit and save notes independently of the AI or quiz endpoints.
+Use **Account workspace** mode to exercise real requests. A missing endpoint, failed save, invalid response, or authentication failure remains an error; the frontend never falls back to demo data. Account workspace restores a session or presents sign-in/sign-up forms. Students can create an account through **Create one**; successful signup starts their session. Django admin remains available for authorized account administration. Staff permissions are not required for normal student use. Production builds start at sign-in and omit browser-demo controls. `npm run dev` starts the existing Docker stack for integration work. The frontend can edit and save notes independently of the AI or quiz endpoints.
 
-The client lives in `frontend/src/study-client.ts`. The default API base is `/api`; Vite proxies it to `http://127.0.0.1:8000` (or `API_PROXY_TARGET`). An optional `VITE_API_BASE_URL` build-time variable can point at a different public API base, including `/api`. It is public frontend configuration, never a place for an API key. Amplify/static hosting needs an API route/rewrite or an explicitly configured backend URL: Vite's development proxy does not exist in a production build.
+The clients live in `frontend/src/shared/api/`: `study-client.ts` handles notes/quizzes/session actions, `forum-client.ts` handles groups/discussions/reports, and `resources-client.ts` handles shared files. `request.ts` centralizes session credentials, CSRF, JSON/multipart handling, and readable validation errors. The default API base is `/api`; Vite proxies it to `http://127.0.0.1:8000` (or `API_PROXY_TARGET`). An optional `VITE_API_BASE_URL` build-time variable can point at a different public API base, including `/api`. It is public frontend configuration, never a place for an API key. Amplify/static hosting needs an API route/rewrite or an explicitly configured backend URL: Vite's development proxy does not exist in a production build.
 
 ## Requests and responses
 
-All request/response bodies are JSON. IDs are nonempty **strings**, timestamps are ISO 8601 strings, list responses are plain arrays, and URLs retain the trailing slash expected by Django. The backend uses UUID strings and disables list pagination for compatibility. Pagination/detail loading is a coordinated future client/API change.
+Request/response bodies are JSON except file uploads (`multipart/form-data`), downloads (attachments or redirects), and successful deletions (`204`, no body). IDs are **strings**; notes, quizzes, groups, memberships, posts, comments, reports, and resources use UUIDs, while session user IDs are stringified database IDs. Timestamps are ISO 8601 strings, list responses are plain arrays, and URLs retain Django’s trailing slash. Pagination/detail loading is a coordinated future client/API change.
 
 | Method | Path, relative to `/api` | Request body | Successful response |
 | --- | --- | --- | --- |
+| GET | `/auth/csrf/` | — | `{ "csrfToken": "…" }` plus CSRF cookie |
+| GET | `/auth/me/` | — | `{ "user": { "id": "…", "username": "…" } }`, or 403 without a session |
+| POST | `/auth/register/` | `{ "username": "…", "password": "…" }` | User/session object (201); signs in the new student |
+| POST | `/auth/login/` | `{ "username": "…", "password": "…" }` | User/session object (200) |
+| POST | `/auth/logout/` | `{}` | `{ "detail": "Signed out." }` |
 | GET | `/notes/` | — | `Note[]` |
 | POST | `/notes/` | `{ "title": "…", "content": "…" }` | `Note` (201) |
 | PATCH | `/notes/:id/` | `{ "title": "…", "content": "…" }` | Updated `Note` (200) |
@@ -23,23 +28,72 @@ All request/response bodies are JSON. IDs are nonempty **strings**, timestamps a
 | POST | `/notes/:id/quiz/` | `{}` | `QuizDraft` (not yet saved) |
 | GET | `/quizzes/` | — | `Quiz[]` |
 | POST | `/quizzes/` | `QuizDraft` | Saved `Quiz` (201) |
-| GET | `/forums/posts/` | — | `ForumPost[]`, visible standalone posts from all signed-in users |
-| POST | `/forums/posts/` | `{ "title": "…", "content": "…", "category": "…", "course": "…", "tags": [] }` | Created `ForumPost` (201) |
+| GET | `/forums/posts/` | — | `ForumPost[]`, visible standalone and group posts; optional `?group=<UUID>` filter |
+| POST | `/forums/posts/` | `{ "title": "…", "content": "…", "category": "…", "course": "…", "tags": [], "group": "<UUID>" }` (`group` optional/null) | Created `ForumPost` (201) |
 | GET | `/forums/posts/:id/comments/` | — | `Comment[]` |
 | POST | `/forums/posts/:id/comments/` | `{ "content": "…", "parent": "<comment UUID>" }` (parent optional) | Created `Comment` (201) |
-| POST | `/forums/reports/` | `{ "forum": "…", "reason": "…" }` **or** `{ "comment": "…", "reason": "…" }` | `Report` (201) |
+| GET | `/forums/reports/` | — | Unresolved reports the caller can moderate; `?resolved=true` or `?resolved=all` also supported |
+| POST | `/forums/reports/` | One of `forum`, `comment`, or `resource` plus `reason` | `Report` (201) |
+| PATCH | `/forums/reports/:id/` | `{ "action": "remove" }` or `{ "action": "dismiss" }` | Resolved `Report` (200) |
 
-Forum post and comment routes require a signed-in session; writes also require CSRF. Every signed-in user can read all nonremoved standalone posts and their comments, regardless of author. The server sets post and comment owners from the session. Posts store a title (up to 200 characters), content (up to 20,000), one of `General Discussion`, `Study Question`, or `Resource Sharing`, an optional course (up to 100 characters), and up to 10 tags (up to 50 characters each). Study Questions require a course or subject. Responses include UUID `id`, `owner_username`, and ISO timestamps. Posts also include `replies` and `comment_count`; comments have `forum`, nullable `parent`, `content`, `owner_username`, and timestamps. Omit `parent` or send `null` to comment directly on a post; send a comment UUID to reply to a nonremoved comment on that same post. A missing, removed, or cross-post parent returns `400`. The comments endpoint returns a flat array with each comment's `parent` ID, allowing clients to render nested threads. Local group/community IDs are not accepted as post group assignments. Group-filtered feeds and durable likes/votes are not implemented.
+## Communities and discussion access
 
-Forum reporting is available to authenticated users through the Django session API. Submit exactly one target: `forum` for a post or `comment` for a comment. Both target IDs are UUID strings and must identify existing records. `reason` must be nonblank. The server sets `reporter`; `id`, `reporter`, `reporter_username`, `is_resolved`, and `created_at` are read-only. The response includes those fields plus nullable `forum` and `comment` IDs and the submitted `reason`. Missing or conflicting targets and unknown target IDs return `400`; anonymous or CSRF-invalid requests are rejected with `403`. Writes use the session cookie and `X-CSRFToken` as described below.
+| Method | Path, relative to `/api` | Request body | Successful response |
+| --- | --- | --- | --- |
+| GET | `/forums/groups/` | — | Visible `Group[]` |
+| POST | `/forums/groups/` | `{ "name": "…", "description": "…", "tags": [], "visibility": "public" }` | `Group` (201); creator becomes owner/member |
+| GET | `/forums/groups/:id/` | — | Visible `Group` |
+| PATCH | `/forums/groups/:id/` | Changed name/description/tags/visibility | Updated `Group`; owner only (API operation) |
+| POST | `/forums/groups/:id/membership/` | `{}` | Joined `Group` (201 new membership, 200 existing) |
+| DELETE | `/forums/groups/:id/membership/` | — | Left group (204); owner cannot leave |
+| GET | `/forums/groups/:id/members/` | — | `{ "id": "<membership UUID>", "username": "…", "role": "member" }[]` |
+| POST | `/forums/groups/:id/members/` | `{ "username": "…", "role": "member" }` (`role` optional) | Membership (201); owner adds an existing user |
+| PATCH | `/forums/groups/:id/members/:membershipId/` | `{ "role": "moderator" }` | Updated membership (200); owner only |
+| DELETE | `/forums/groups/:id/members/:membershipId/` | — | Removed membership (204); owner only |
 
-The discussion feed and its create/reply forms use the authenticated forum API, so posts and comments survive reloads and appear to other signed-in accounts. The community list remains empty unless populated locally; Group list/membership endpoints are not implemented. Post reporting requires a backend-backed UUID and a known signed-in username, and is hidden on the current user's own posts. Browser-demo mode blocks forum actions and prompts the user to switch to the account workspace.
+`Group` includes `id`, `name`, `description`, `tags`, `visibility`, `owner_username`, `created_at`, `joined`, `member_count`, `role`, `can_post`, and `can_view_members`. Visibility is lowercase `public` or `private`. `role` is `owner`, `co-owner`, `moderator`, `member`, or `null`. Names are unique and limited to 100 characters; descriptions allow 5,000 characters; tags allow 10 strings of up to 50 characters. Names/description/tags/privacy are saved on the server and reloaded after navigation/restart. Membership and member counts also come from server responses.
+
+Signed-in students can discover/read public groups and join them. Private groups and their content are visible only to members, their owner, and authorized staff; the owner adds private-group members by existing username. Nonmembers cannot self-join a private group. Owners can add members, assign member/moderator/co-owner roles, and remove other members; their own ownership membership cannot be removed or reassigned. Members can leave their groups. The frontend displays the member list only when `can_view_members` is true and exposes membership management only to the owner.
+
+The server sets post/comment owners from the session. Every signed-in user can read nonremoved standalone posts. Group reads follow visibility rules; creating group posts, comments, and file uploads requires membership or staff permission. The frontend uses `can_post` and `can_view_members`, rather than treating staff as joined members. These flags control presentation; the backend independently enforces every permission.
+
+Posts store a title (up to 200 characters), content (up to 20,000), category (`General Discussion`, `Study Question`, or `Resource Sharing`), optional course (up to 100), and up to 10 tags (50 characters each). Study Questions require a course or subject. A group post submits the real group UUID; a private-community composer never drops its group and falls back to the global feed. The composer displays its audience before publishing. Posts return `group`, `group_name`, `owner_username`, timestamps, `replies`, and `comment_count`. Search/filter runs over the authorized loaded feed.
+
+Comments return `id`, `forum`, nullable `parent`, `content`, `owner_username`, `is_removed`, and timestamps; content is limited to 10,000 characters. Omit `parent` or send `null` for a top-level comment; send a nonremoved comment UUID from the same post for a nested reply. A missing, removed, or cross-post parent returns `400`. The comments endpoint returns a flat array with parent IDs. The frontend deduplicates confirmed replies and removes moderated records after refetch, while preserving a confirmed new reply that arrives during an older request.
+
+**Prototype history:** before the November 13 integration, community creation/membership was temporary React state, and community posts discarded their group assignment. The prototype also offered a category selector and an optional local image preview. Those two controls were removed because they had no persistent backend fields/storage; the existing shared visual styling and community cards remain. Durable likes/votes and follow-user controls are not implemented.
+
+## Reports and moderation
+
+Authenticated users report exactly one visible target: `forum` for a post, `comment` for a comment, or `resource` for a shared file. IDs are UUID strings; `reason` is nonblank and at most 4,000 characters. Unknown/invisible targets, blank reasons, and conflicting targets return `400`. Anonymous/CSRF-invalid writes return `403`.
+
+`Report` returns `id`, `reporter`, `reporter_username`, nullable `forum`/`comment`/`resource`, `reason`, `is_resolved`, `created_at`, `resolved_at`, `resolved_by_username` when present, and `resolution`. Review metadata includes `target_kind` (`post`, `comment`, or `resource`), `target_title`, `target_content`, `target_author_username`, `target_is_removed`, `group`, and `group_name`. The server derives identity, target metadata, and resolution fields; clients do not supply them.
+
+**Review reports** shows the caller’s unresolved queue. Group owners/co-owners/moderators can review reports for their groups. Staff can review all reports, including standalone discussions. Ordinary members receive an empty queue. **Remove content** soft-removes the target and resolves its report; **Dismiss report** resolves it without removing content. Both preserve the audit record. An unauthorized report operation returns `404`; an already-resolved report returns `400`. The client updates its queue/content only after the server accepts the action. The API supports resolved/history queries, while the current UI focuses on unresolved reports.
+
+Post report buttons are hidden for the current author; comment/file reports use their authenticated API records. File reports include an authorized download link for review. Browser-demo mode blocks all shared discussion/community actions and prompts sign-in.
+
+## Shared Markdown and PDF files
+
+| Method | Path, relative to `/api` | Request body | Successful response |
+| --- | --- | --- | --- |
+| GET | `/resources/?forum=<UUID>` | — | Visible `Resource[]` for that post |
+| POST | `/resources/` | Multipart fields `forum` and `file` | Created `Resource` (201) |
+| GET | `/resources/:id/download/` | — | Attachment or redirect to a short-lived authorized download |
+
+`Resource` contains `id`, `forum`, `owner_username`, `name`, byte `size`, `content_type`, `created_at`, and `download_url` (`/api/resources/<UUID>/download/`). Storage keys and service credentials are never exposed in API records. Metadata is stored in the database; file bytes use the configured backend storage. Downloads authorize access to the parent discussion and reject removed files/posts or invisible private-group content.
+
+Uploads accept only `.md` and `.pdf`, up to 10 MiB per file and a 200-character filename. The backend verifies a PDF signature or nonempty UTF-8 Markdown without NUL characters. The browser supplies multipart boundaries; the shared request helper sends session credentials and CSRF without overriding multipart `Content-Type`. Public-group nonmembers can read/download but must join to upload; staff capabilities also apply. Rate limiting can return `429`; storage failures return `503` with a safe message.
+
+A failed upload preserves the selected file for retry. Successful uploads appear only after server confirmation. Downloads open separately so access/storage errors cannot replace the app and discard drafts. Shared file bytes are downloaded as attachments, not injected into the discussion page. File reports use the same moderation queue and permissions as posts/comments.
+
+## Notes and quizzes
 
 `Note`:
 
 ```json
 {
-  "id": "note-1",
+  "id": "11111111-1111-4111-8111-111111111111",
   "title": "Scrum fundamentals",
   "content": "# Scrum\n\nA team delivers a useful increment.",
   "updated_at": "2026-10-28T12:00:00Z"
@@ -50,7 +104,7 @@ The discussion feed and its create/reply forms use the authenticated forum API, 
 
 ```json
 {
-  "note_id": "note-1",
+  "note_id": "11111111-1111-4111-8111-111111111111",
   "title": "Scrum practice",
   "questions": [
     {
@@ -66,22 +120,26 @@ The discussion feed and its create/reply forms use the authenticated forum API, 
 
 A saved `Quiz` contains those fields plus `id` and `created_at`. Questions have unique IDs within a quiz, at least two options, and one zero-based `answer_index` within the options array. The implemented shape fills in details the workbook does not specify: question format and practice grading. Answers are checked in the browser for practice; this is not an assessment-grade or tamper-resistant scoring system. Quiz attempts/scores are not persisted.
 
-Notes require a nonblank title (maximum 200 characters) and nonblank Markdown content (maximum 100,000 characters). A chat prompt is nonblank and at most 4,000 characters. Enforce matching validation on the server. The user must save the current note before AI/quiz requests, so the backend should load the note by ID and use that saved content. The chat request includes the current conversation in order, alternating user and assistant messages; the last entry is the new user prompt. Chat history remains in the current workspace session and is not a persistence requirement in this MVP.
+Notes require a nonblank title (maximum 200 characters) and nonblank Markdown content (maximum 100,000 characters). A chat prompt is nonblank and at most 4,000 characters. Enforce matching validation on the server. The user must save the current note before AI/quiz requests, and the backend loads that owned note by ID and uses its saved content. The chat request includes the current conversation in order, alternating user and assistant messages; the last entry is the new user prompt. Chat history remains in the current workspace session and is not a persistence requirement in this MVP.
 
 ## Backend integration
 
-- Keep the authenticated DRF defaults. The frontend now restores sessions with GET `/auth/me/`, bootstraps GET `/auth/csrf/` before POST `/auth/login/`, and ends sessions through POST `/auth/logout/`. Logout unmounts private note, quiz, and conversation state. The client sends `credentials: include` and `X-CSRFToken` from the readable `csrftoken` cookie on writes. In local integration testing a staff developer can establish a session and CSRF cookie through the proxied `/admin/` login. Do not disable CSRF/authentication to make the interface work.
+- Keep the authenticated DRF defaults. The frontend now restores sessions with GET `/auth/me/`, bootstraps GET `/auth/csrf/` before POST `/auth/login/` or `/auth/register/`, and ends sessions through POST `/auth/logout/`. Successful logout unmounts private note, quiz, and conversation state. If logout returns 401/403, the client checks `/auth/me/` and clears cached identity only when the session is confirmed ended; an active-session CSRF error or network failure remains visible in the application shell. The client sends `credentials: include` and `X-CSRFToken` from the readable `csrftoken` cookie on writes. In local integration testing a staff developer can establish a session and CSRF cookie through the proxied `/admin/` login. Do not disable CSRF/authentication to make the interface work.
 - Prefer a same-origin API. A separate backend origin needs explicit CORS credentials, trusted CSRF origins, suitable cookie settings, and a CSRF token/bootstrap arrangement; the frontend cannot read another origin's cookie. `API_PROXY_TARGET` configures local development only.
 - Filter note and quiz lists by the authenticated owner. Check ownership on every note, chat, generation, and quiz-save request; never trust the submitted `note_id` or quiz answer fields as authorization. Validate and bound AI inputs/outputs on the backend, keep provider keys server-side, and enforce provider timeouts/rate limits.
-- Return JSON errors with appropriate HTTP status codes: 400 validation, 401/403 authentication/access/CSRF, 404 missing resource, and 5xx service/provider failures. The frontend displays safe backend error details, preserves unsaved input, and validates response shapes. The team removed the short browser and application-level Gemini deadlines; the UI shows elapsed time while waiting and SDK retries remain disabled. Set and verify provider/server/proxy request budgets for deployment. A timeout does not prove a write was not committed; refresh the library before repeating a create if the result is uncertain.
-- Note/quiz persistence, migrations, ownership and fake-provider tests are implemented. The [production runbook](deployment.md#deployment-evidence) records deployed authentication, owned note/saved-quiz storage, restart persistence, and backup restoration. Controlled real-Gemini verification remains deferred until the teammate supplies the backend key and model. Local demo storage is separate from cloud persistence.
+- Return JSON errors with appropriate HTTP status codes: 400 validation, 401/403 authentication/access/CSRF, 404 missing resource, and 5xx service/provider failures. The frontend displays safe backend error details, preserves unsaved input, and validates response shapes. The browser shows elapsed time while waiting. The backend enforces `GEMINI_TIMEOUT_SECONDS` (default 60 seconds, maximum 120) across the provider request and uses the same SDK timeout; retries remain disabled. Verify server/proxy request budgets separately for deployment. A timeout does not prove a write was not committed; refresh the library before repeating a create if the result is uncertain.
+- Note/quiz persistence, migrations, ownership and fake-provider tests are implemented. The [production runbook](deployment.md#deployment-evidence) records deployed authentication, owned note/saved-quiz storage, restart persistence, and backup restoration. Current real-Gemini and deployment acceptance must be recorded separately from mocked tests and the earlier Sprint 1 evidence. Local demo storage is separate from cloud persistence.
 
 ## Handoff checks
 
-1. In Demo mode create, edit, save, reload, search, and reopen a Markdown note; verify untrusted HTML does not execute in the preview.
+1. In Browser demo mode create, edit, save, reload, search, and reopen a Markdown note; verify untrusted HTML does not execute in the preview.
 2. Ask a question and a follow-up; generate a sample quiz, answer it, save it, and reopen it from the quiz library.
-3. Create a student account, sign in through API mode, then repeat those flows with both successful and failing requests.
+3. Create a student account, sign in through Account workspace, then repeat those flows with both successful and failing requests.
 4. Verify persistence after a service restart and ensure a second user cannot access the first user's note/quiz IDs.
+5. Create a public community, join/leave from a second student, then verify persisted membership and counts after reload. Create a private community, add a member by username, and confirm an outsider cannot discover/read/post/download its content.
+6. Publish a group post, reply and nest a reply, upload a valid Markdown/PDF file, and reload. Confirm its audience remains the same group. Invalid uploads and failed submissions must retain input and show the specific error.
+7. Report a post/comment/file, review it as an authorized group moderator or staff member, then remove/dismiss it. Confirm ordinary members cannot perform the same action and removed content disappears after refresh.
+8. Verify staff can use server-authorized private-group access without a membership, and an expired session can return to sign-in without exposing old private workspace state.
 
 The default Markdown renderer does not enable raw HTML. Browser storage errors remain visible, and corrupt demo data is retained rather than silently reset. To recover manually, back up the `cp317.study.demo.v1` entry in browser developer tools before removing it; removing it deletes that browser's demo notes and quizzes.
 
