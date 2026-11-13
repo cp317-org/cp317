@@ -64,6 +64,10 @@
 .post-response { border-bottom: 1px solid var(--rule); padding: 20px 0; }
 .post-response p { white-space: pre-wrap; line-height: 1.75; max-width: 80ch; }
 .post-response .button { min-height: 36px; font-size: 13px; padding: 6px 10px; }
+.comment-actions, .comment-reply-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.post-response-children { margin: 18px 0 0 16px; padding-left: 20px; border-left: 2px solid var(--rule); }
+.post-response-children > .post-response:last-child { border-bottom: 0; padding-bottom: 0; }
+.comment-reply-form { max-width: 720px; margin: 14px 0 0; }
 .community-modal { width: min(600px,calc(100% - 32px)); max-height: 90svh; overflow: auto; overscroll-behavior: contain; padding: 28px; border: 0; border-radius: var(--radius-panel); background: var(--paper); color: var(--ink); box-shadow: var(--shadow-dialog); }
 .community-modal::backdrop { background: rgb(24 24 27 / .38); }
 .community-modal .community-title { padding-bottom: 16px; border-bottom: 1px solid var(--rule); gap: var(--space-3); }

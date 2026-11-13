@@ -21,7 +21,7 @@ export function DiscussionPage({ post, community, model, openCommunity, currentU
     />
     <div id="responses">
       <PostComments key={post.id} replies={post.replies}
-        respond={body => model.respond(post.id, body)}
+        respond={(parentId, body) => model.respond(post.id, body, parentId)}
         loading={model.commentsLoading} error={model.commentsError} retry={() => void model.loadComments(post.id)}
       />
     </div>

@@ -12,6 +12,7 @@ export type Report = {
 export type ForumCommentRecord = {
   id: string
   forum: string
+  parent?: string | null
   owner_username: string
   content: string
   is_removed: boolean
@@ -74,6 +75,7 @@ function isForumComment(value: unknown): value is ForumCommentRecord {
   const item = value as Record<string, unknown>
   return typeof item.id === 'string' && uuidPattern.test(item.id) && typeof item.forum === 'string' &&
     uuidPattern.test(item.forum) && typeof item.owner_username === 'string' && typeof item.content === 'string' &&
+    (item.parent === undefined || item.parent === null || (typeof item.parent === 'string' && uuidPattern.test(item.parent))) &&
     typeof item.is_removed === 'boolean' && typeof item.created_at === 'string' && Number.isFinite(Date.parse(item.created_at)) &&
     typeof item.updated_at === 'string' && Number.isFinite(Date.parse(item.updated_at))
 }
@@ -142,8 +144,11 @@ export function listForumComments(postId: string) {
   return requestForumApi(`/forums/posts/${encodeURIComponent(postId)}/comments/`, isCommentArray)
 }
 
-export function createForumComment(postId: string, content: string) {
-  return requestForumApi(`/forums/posts/${encodeURIComponent(postId)}/comments/`, isForumComment, 'POST', { content })
+export function createForumComment(postId: string, content: string, parentId?: string | null) {
+  const body = parentId ? { content, parent: parentId } : { content }
+  const validate = (value: unknown): value is ForumCommentRecord =>
+    isForumComment(value) && (!parentId || value.parent === parentId)
+  return requestForumApi(`/forums/posts/${encodeURIComponent(postId)}/comments/`, validate, 'POST', body)
 }
 
 export async function submitReport(target: ReportTarget, reason: string): Promise<Report> {

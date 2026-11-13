@@ -25,11 +25,23 @@ class GroupMembershipSerializer(serializers.ModelSerializer):
 class CommentSerializer(serializers.ModelSerializer):
     owner_username = serializers.ReadOnlyField(source="owner.username")
     forum = serializers.UUIDField(source="forum_id", read_only=True)
+    parent = serializers.PrimaryKeyRelatedField(queryset=Comment.objects.all(), allow_null=True, required=False)
 
     class Meta:
         model = Comment
-        fields = ["id", "forum", "owner_username", "content", "is_removed", "created_at", "updated_at"]
+        fields = ["id", "forum", "parent", "owner_username", "content", "is_removed", "created_at", "updated_at"]
         read_only_fields = ["id", "forum", "is_removed", "created_at", "updated_at"]
+
+    def validate_parent(self, parent):
+        if parent is None:
+            return parent
+        if parent.is_removed:
+            raise serializers.ValidationError("You cannot reply to a removed comment.")
+        view = self.context.get("view")
+        post_id = getattr(view, "kwargs", {}).get("pk")
+        if post_id and str(parent.forum_id) != str(post_id):
+            raise serializers.ValidationError("Choose a comment from this discussion.")
+        return parent
 
 
 class ForumSerializer(serializers.ModelSerializer):

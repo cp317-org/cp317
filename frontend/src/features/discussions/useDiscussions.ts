@@ -5,7 +5,7 @@ import type { Post, PostInput, Reply } from './types'
 
 function mapReply(comment: ForumCommentRecord): Reply {
   return {
-    id: comment.id, author: comment.owner_username, body: comment.content,
+    id: comment.id, parentId: comment.parent ?? null, author: comment.owner_username, body: comment.content,
     date: comment.created_at, reportable: true,
   }
 }
@@ -68,8 +68,8 @@ export function useDiscussions(active = true) {
     return post
   }
 
-  async function respond(id: string, body: string) {
-    const saved = await createForumComment(id, body.trim())
+  async function respond(id: string, body: string, parentId: string | null = null) {
+    const saved = await createForumComment(id, body.trim(), parentId)
     const reply = mapReply(saved)
     setCommentsError('')
     updatePost(id, post => ({ ...post, replies: [...post.replies, reply] }))
