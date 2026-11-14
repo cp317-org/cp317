@@ -5,10 +5,15 @@ from django.db.models import Q
 
 
 class Group(models.Model):
+    class Visibility(models.TextChoices):
+        PUBLIC = "public", "Public"
+        PRIVATE = "private", "Private"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=100, unique=True)
     description = models.TextField(blank=True)
-    tags = models.CharField(max_length=255, blank=True)
+    tags = models.JSONField(default=list, blank=True)
+    visibility = models.CharField(max_length=7, choices=Visibility.choices, default=Visibility.PUBLIC)
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="owned_groups")
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -27,7 +32,7 @@ class GroupMembership(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="group_memberships")
     group = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="memberships")
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.MEMBER)
-    
+
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["user", "group"], name="unique_user_group")
@@ -90,9 +95,26 @@ class Report(models.Model):
     reporter = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="reports_made")
     forum = models.ForeignKey(Forum, on_delete=models.CASCADE, related_name="reports", null=True, blank=True)
     comment = models.ForeignKey(Comment, on_delete=models.CASCADE, related_name="reports", null=True, blank=True)
+    resource = models.ForeignKey("resources.Resource", on_delete=models.CASCADE, related_name="reports", null=True, blank=True)
     reason = models.TextField()
     is_resolved = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    resolved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, related_name="reports_resolved", null=True, blank=True)
+    resolution = models.CharField(max_length=7, choices=[("remove", "Remove"), ("dismiss", "Dismiss")], blank=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(forum__isnull=False, comment__isnull=True, resource__isnull=True)
+                    | models.Q(forum__isnull=True, comment__isnull=False, resource__isnull=True)
+                    | models.Q(forum__isnull=True, comment__isnull=True, resource__isnull=False)
+                ),
+                name="report_exactly_one_target",
+            )
+        ]
 
     def __str__(self):
         return f"Report by {self.reporter.username}"
@@ -124,12 +146,12 @@ class Vote(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["user", "forum"], 
+                fields=["user", "forum"],
                 name="unique_user_forum_vote",
                 condition=Q(forum__isnull=False)
             ),
             models.UniqueConstraint(
-                fields=["user", "comment"], 
+                fields=["user", "comment"],
                 name="unique_user_comment_vote",
                 condition=Q(comment__isnull=False)
             )

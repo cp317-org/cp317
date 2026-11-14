@@ -14,13 +14,13 @@ export function CommunitiesPage({ model, search, onSearch, openCommunity }: {
   return <>
     <SearchToolbar section="communities" placeholder="Search communities…" search={search} onSearch={onSearch}>
       <label>Show<select aria-label="Filter communities" value={filter} onChange={event => setFilter(event.target.value)}>
-        {['All communities', 'Joined communities', ...new Set(communities.map(community => community.category))].map(value => <option key={value}>{value}</option>)}
+        {['All communities', 'Joined communities'].map(value => <option key={value}>{value}</option>)}
       </select></label>
     </SearchToolbar>
     <div className="community-list">
       {visibleCommunities.map(community => <CommunityCard key={community.id} community={community}
-        open={() => openCommunity(community.id)} join={() => toggleMembership(community.id)} />)}
-      {!visibleCommunities.length && <p className="empty-state">No communities match. Try another search or create a community.</p>}
+        open={() => openCommunity(community.id)} busy={model.busy} join={() => void toggleMembership(community.id)} />)}
+      {!model.loading && !model.error && !visibleCommunities.length && <p className="empty-state">No communities match. Try another search or create a community.</p>}
     </div>
   </>
 }

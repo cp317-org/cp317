@@ -7,18 +7,25 @@ import type { Section } from '../shared/components/Navigation'
 import { HealthStatus } from './HealthStatus'
 import { WorkspacePage, useWorkspace } from '../features/workspace'
 import { CollaborationRoutes } from './CollaborationRoutes'
+import { ApiKeysForum } from '../shared/api/apiKeys'
 
 export function ApplicationShell({ mode, onModeChange, username, onSignOut }: { mode: Mode; onModeChange: (mode: Mode) => void; username?: string; onSignOut?: () => Promise<void> }) {
-  const [section, setSection] = useState<Section>('workspace')
-  // Keep each feature mounted while navigating so drafts and local data survive.
+  const [section, setSection] = useState<Section>(mode === 'api' && window.location.pathname === '/keys' ? 'keys' : 'workspace')
+  const collaborationActive = section === 'discussions' || section === 'communities'
+  function navigate(next: Section) {
+    setSection(next)
+    if (next === 'keys') window.history.replaceState(null, '', '/keys')
+    else if (window.location.pathname === '/keys') window.history.replaceState(null, '', '/')
+  }
+  // Study/collaboration drafts survive navigation; the key form unmounts to clear secrets.
   const workspace = useWorkspace(mode, onSignOut)
-  const { saving, logout, canLeave } = workspace
+  const { saving, logout, logoutError, canLeave } = workspace
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main">Skip to workspace</a>
       <header className="app-header">
         <Brand />
-        <Navigation section={section} onNavigate={setSection} />
+        <Navigation section={section} onNavigate={navigate} showKeys={mode === 'api' && !!username} />
         <div className="header-actions">
           {mode === 'api' && <HealthStatus />}
           {onSignOut && <><span className="text-muted">{username}</span><Button className="button quiet" disabled={saving} onClick={() => void logout()}>Sign out</Button></>}
@@ -32,6 +39,7 @@ export function ApplicationShell({ mode, onModeChange, username, onSignOut }: { 
           </label>}
         </div>
       </header>
+      {logoutError && <p role="alert" className="error">{logoutError}</p>}
       <div className="mode-banner" hidden={section !== 'workspace'}>
         <span className="status-dot" aria-hidden="true" />
         {mode === 'demo'
@@ -39,9 +47,10 @@ export function ApplicationShell({ mode, onModeChange, username, onSignOut }: { 
           : 'Your workspace · Notes and saved quizzes are private to your account.'}
       </div>
 
-      <div hidden={section === 'workspace'}>{section !== 'workspace' && (mode === 'api' && username
-        ? <CollaborationRoutes active section={section === 'communities' ? 'communities' : 'discussions'} username={username} />
-        : <main id="main" tabIndex={-1} className="community-hub"><h1>Sign in to access shared discussions</h1><p className="text-muted">Forum posts and responses are shared through the account workspace.</p><Button className="button primary" onClick={() => onModeChange('api')}>Switch to account workspace</Button></main>)}</div>
+      <div hidden={!collaborationActive}>{mode === 'api' && username
+        ? <CollaborationRoutes active={collaborationActive} section={section === 'communities' ? 'communities' : 'discussions'} username={username} />
+        : collaborationActive && <main id="main" tabIndex={-1} className="community-hub"><h1>Sign in to access shared discussions</h1><p className="text-muted">Forum posts and responses are shared through the account workspace.</p><Button className="button primary" onClick={() => onModeChange('api')}>Switch to account workspace</Button></main>}</div>
+      {section === 'keys' && mode === 'api' && username && <main id="main" tabIndex={-1} className="community-hub"><ApiKeysForum /></main>}
       <WorkspacePage model={workspace} mode={mode} active={section === 'workspace'} />
     </div>
   )

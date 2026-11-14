@@ -7,6 +7,10 @@ export CP317_ENV_FILE=${CP317_ENV_FILE:-/etc/cp317/production.env}
 export CP317_RELEASE=${CP317_RELEASE:-local}
 backup_dir=${CP317_BACKUP_DIR:-/var/backups/cp317}
 compose=(docker compose --env-file "$CP317_ENV_FILE" -f "$repo_root/compose.production.yaml")
+if [[ -n ${CP317_KEK_FILE:-} ]]; then
+    export CP317_KEK_FILE
+    compose+=(-f "$repo_root/compose.secrets.yaml")
+fi
 scratch_db=
 partial_backup=
 
@@ -61,19 +65,10 @@ restore_check() {
         return 1
     fi
 
-    # COPY text escapes embedded newlines, so each physical data line is one row.
-    # Count the dump itself: the live database may receive writes during this check.
+    # Compare the dump's snapshot, not the live database, which can receive writes.
+    # Include every public table so new features cannot silently escape verification.
     local expected actual candidate
-    expected=$("${compose[@]}" exec -T db pg_restore --data-only \
-        --table=auth_user --table=core_note --table=core_quiz --file=- < "$backup" | awk '
-        /^COPY public\.(auth_user|core_note|core_quiz) / { table=$2; seen[table]=1; next }
-        table && $0 == "\\." { table=""; next }
-        table { counts[table]++ }
-        END {
-            if (!seen["public.auth_user"] || !seen["public.core_note"] || !seen["public.core_quiz"]) exit 1
-            printf "%d|%d|%d\n", counts["public.auth_user"], counts["public.core_note"], counts["public.core_quiz"]
-        }
-    ')
+    expected=$("${compose[@]}" exec -T db pg_restore --data-only --file=- < "$backup" | data_fingerprint)
     candidate="cp317_restorecheck_$(date -u +%Y%m%d%H%M%S)_$$"
     [[ $candidate =~ ^cp317_restorecheck_[0-9]{14}_[0-9]+$ ]]
     "${compose[@]}" exec -T db sh -c '
@@ -84,15 +79,54 @@ restore_check() {
     "${compose[@]}" exec -T db sh -c '
         exec pg_restore --exit-on-error --no-owner --no-acl -U "$POSTGRES_USER" -d "$1"
     ' sh "$scratch_db" < "$backup"
-    actual=$(printf '%s\n' 'SELECT (SELECT count(*) FROM public.auth_user), (SELECT count(*) FROM public.core_note), (SELECT count(*) FROM public.core_quiz);' | \
-        "${compose[@]}" exec -T db sh -c '
-            exec psql -X -v ON_ERROR_STOP=1 -A -t -U "$POSTGRES_USER" -d "$1"
-        ' sh "$scratch_db")
+    actual=$("${compose[@]}" exec -T db sh -c '
+        exec pg_dump --data-only --no-owner --no-acl -U "$POSTGRES_USER" -d "$1"
+    ' sh "$scratch_db" | data_fingerprint)
     if [[ $actual != "$expected" ]]; then
-        printf 'Restore count mismatch. Expected users|notes|quizzes=%s; restored=%s\n' "$expected" "$actual" >&2
+        printf 'Restore data mismatch: table contents or sequence values differ from the backup.\n' >&2
         return 1
     fi
-    printf 'Restore verified: users|notes|quizzes=%s\n' "$actual"
+    printf 'Restore verified: all public table contents and sequence values match the backup.\n'
+}
+
+data_fingerprint() {
+    # COPY escapes embedded newlines. Sort complete rows to ignore physical row order,
+    # retaining duplicates, column definitions, empty tables, and sequence positions.
+    awk '
+        table && $0 == "\\." { table=""; next }
+        table { print "ROW " table " " $0; next }
+        /^COPY public\.[a-z_][a-z_0-9]* \(/ { table=$2; seen[table]=1; print "TABLE " $0; next }
+        /^COPY / { unsupported=1 }
+        /^SELECT pg_catalog.setval\(/ { print }
+        END {
+            if (unsupported || table || !seen["public.auth_user"] || !seen["public.core_note"] || !seen["public.core_quiz"]) {
+                print "Backup contains unsupported or incomplete COPY data." > "/dev/stderr"
+                exit 1
+            }
+        }
+    ' | LC_ALL=C sort | sha256sum
+}
+
+preflight() {
+    local mode
+    mode=$(stat -c '%a' "$CP317_ENV_FILE" 2>/dev/null || stat -f '%Lp' "$CP317_ENV_FILE")
+    if [[ $mode != 600 && $mode != 400 ]]; then
+        printf 'Production environment file must have mode 0600 or 0400.\n' >&2
+        return 1
+    fi
+    if [[ -n ${CP317_KEK_FILE:-} ]]; then
+        if [[ $CP317_KEK_FILE != /* || ! -f $CP317_KEK_FILE || -L $CP317_KEK_FILE ]]; then
+            printf 'CP317_KEK_FILE must be an absolute path to a regular, non-symlink key file.\n' >&2
+            return 1
+        fi
+        mode=$(stat -c '%a' "$CP317_KEK_FILE" 2>/dev/null || stat -f '%Lp' "$CP317_KEK_FILE")
+        if [[ $mode != 600 && $mode != 400 ]]; then
+            printf 'The encryption key file must have mode 0600 or 0400 and be readable by backend UID 1000.\n' >&2
+            return 1
+        fi
+    fi
+    "${compose[@]}" build backend
+    "${compose[@]}" run --rm --no-deps backend python manage.py check_release "$@"
 }
 
 if [[ ! -r $CP317_ENV_FILE ]]; then
@@ -105,9 +139,22 @@ if [[ ! $CP317_RELEASE =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
 fi
 
 case ${1:-} in
+    preflight)
+        preflight "${@:2}"
+        ;;
+    restart-backend)
+        if [[ $# -gt 2 || ( $# -eq 2 && $2 != --require-ai ) ]]; then
+            printf 'Usage: %s restart-backend [--require-ai]\n' "$0" >&2
+            exit 2
+        fi
+        preflight "${@:2}"
+        "${compose[@]}" run --rm --no-deps backend python manage.py check_key_storage
+        "${compose[@]}" up -d --no-deps --force-recreate --wait --wait-timeout 180 backend
+        ;;
     deploy)
-        "${compose[@]}" build backend
+        preflight
         "${compose[@]}" up -d --wait --wait-timeout 120 db
+        "${compose[@]}" run --rm --no-deps backend python manage.py check_key_storage
         schema_exists=$(db_sql "SELECT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public');")
         if [[ $schema_exists == t ]]; then
             backup_database
@@ -127,7 +174,7 @@ case ${1:-} in
         "${compose[@]}" ps
         ;;
     *)
-        printf 'Usage: %s {deploy|backup|restore-check /path/to/backup.dump|status}\n' "$0" >&2
+        printf 'Usage: %s {preflight [--require-ai]|restart-backend [--require-ai]|deploy|backup|restore-check /path/to/backup.dump|status}\n' "$0" >&2
         exit 2
         ;;
 esac

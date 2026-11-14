@@ -1,0 +1,68 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import App from '../App'
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+const note = { id: 'note', title: 'Saved note', content: '# Existing work', updated_at: '2026-11-13T12:00:00Z' }
+beforeEach(() => { window.history.replaceState(null, '', '/'); localStorage.clear() })
+afterEach(() => { window.history.replaceState(null, '', '/') })
+
+it('requires sign-in for a direct /keys visit and opens the same panel after authentication', async () => {
+  window.history.replaceState(null, '', '/keys')
+  const fetch = vi.fn(async (url: string, _options?: RequestInit) => {
+    if (url.endsWith('/auth/me/')) return json({}, 403)
+    if (url.endsWith('/auth/csrf/')) { document.cookie = 'csrftoken=token; path=/'; return json({ csrfToken: 'token' }) }
+    if (url.endsWith('/auth/login/')) return json({ user: { id: '1', username: 'student' } })
+    if (url.endsWith('/health/')) return json({ status: 'ok', database: 'ok' })
+    return json([])
+  })
+  vi.stubGlobal('fetch', fetch)
+  render(<App />)
+  await screen.findByRole('button', { name: 'Sign in' })
+  expect(screen.queryByLabelText('API key')).not.toBeInTheDocument()
+  expect(fetch.mock.calls.some(([url]) => url.endsWith('/keys/'))).toBe(false)
+  fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'student' } })
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'test-password' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+  expect(await screen.findByRole('heading', { name: 'API keys' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
+  await screen.findByText('No keys saved yet.')
+})
+
+it('keeps workspace edits while navigation and sign-out discard unsaved key secrets', async () => {
+  const fetch = vi.fn(async (url: string, _options?: RequestInit) => {
+    if (url.endsWith('/auth/me/')) return json({ user: { id: '1', username: 'student' } })
+    if (url.endsWith('/health/')) return json({ status: 'ok', database: 'ok' })
+    if (url.endsWith('/notes/')) return json([note])
+    if (url.endsWith('/auth/logout/')) return json({ detail: 'Signed out.' })
+    return json([])
+  })
+  vi.stubGlobal('fetch', fetch)
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  render(<App />)
+  expect(screen.queryByRole('button', { name: 'API keys' })).not.toBeInTheDocument()
+  fireEvent.change(screen.getByRole('combobox', { name: 'Data source' }), { target: { value: 'api' } })
+  await waitFor(() => expect(screen.getByLabelText('Note title')).toHaveValue('Saved note'))
+  fireEvent.change(screen.getByLabelText('Markdown note'), { target: { value: '# Unsaved study work' } })
+  fireEvent.click(screen.getByRole('button', { name: 'API keys' }))
+  await screen.findByText('No keys saved yet.')
+  expect(window.location.pathname).toBe('/keys')
+  fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'first-private-key' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Show' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Study workspace' }))
+  expect(window.location.pathname).toBe('/')
+  expect(screen.queryByLabelText('API key')).not.toBeInTheDocument()
+  expect(screen.getByLabelText('Markdown note')).toHaveValue('# Unsaved study work')
+  fireEvent.click(screen.getByRole('button', { name: 'API keys' }))
+  await screen.findByText('No keys saved yet.')
+  expect(screen.getByLabelText('API key')).toHaveValue('')
+  expect(screen.getByLabelText('API key')).toHaveAttribute('type', 'password')
+  fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'second-private-key' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+  await screen.findByRole('button', { name: 'Sign in' })
+  expect(screen.queryByLabelText('API key')).not.toBeInTheDocument()
+  expect(document.body).not.toHaveTextContent('first-private-key')
+  expect(document.body).not.toHaveTextContent('second-private-key')
+  expect(JSON.stringify(localStorage)).not.toContain('private-key')
+  expect(fetch.mock.calls.some(([url, options]) => url.endsWith('/keys/') && options?.method !== 'GET')).toBe(false)
+})

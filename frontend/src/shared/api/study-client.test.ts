@@ -3,16 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createStudyClient, DEMO_STORAGE_KEY } from './study-client'
 import type { Note, QuizDraft } from './study-client'
 
-// Node 25's experimental localStorage shadows jsdom's inside Vitest, leaving
-// window.localStorage undefined. Re-point it at jsdom's real Storage instance.
-{
-  const real = (globalThis as { jsdom?: { window?: { localStorage?: Storage } } }).jsdom?.window?.localStorage
-  if (real && typeof real.clear === 'function') {
-    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: real })
-    Object.defineProperty(window, 'localStorage', { configurable: true, value: real })
-  }
-}
-
 const note: Note = {
   id: 'note-1', title: 'Scrum', content: '# Scrum\n\nA useful increment.', updated_at: '2026-10-28T12:00:00Z',
 }

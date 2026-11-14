@@ -1,14 +1,12 @@
 import type { ReactNode } from 'react'
 import { CommunityCard } from './CommunityCard'
+import { CommunityMembers } from './CommunityMembers'
 import type { Community } from './types'
 
-/** The application composes the discussion feed here; Communities does not own it. */
-export function CommunityPage({ community, join, children }: { community: Community; join: () => void; children: ReactNode }) {
-  const restricted = community.visibility === 'Private' && !community.joined
+export function CommunityPage({ community, join, changed, busy, children }: { community: Community; join: () => void; changed: () => void; busy: boolean; children: ReactNode }) {
   return <>
-    <CommunityCard community={community} join={join} />
-    {restricted
-      ? <p className="empty-state">This is a private community. Only members can view its discussions. Membership requests are not available.</p>
-      : children}
+    <CommunityCard community={community} join={join} busy={busy} />
+    {community.can_view_members && <CommunityMembers community={community} changed={changed} />}
+    {children}
   </>
 }

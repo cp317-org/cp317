@@ -35,8 +35,8 @@ class StudyApiTests(TestCase):
         self.client = APIClient()
         self.client.force_authenticate(self.owner)
         self.draft = {"note_id": str(self.note.pk), "title": "Practice", "questions": [question()]}
-        
-        # Mock the API key fetch so endpoints don't return 400 for missing DB keys
+
+        # Exercise the personal-key path; storage and fallback have separate API tests.
         self.key_patcher = patch("core.views._user_gemini_key", return_value="dummy-key")
         self.key_patcher.start()
         self.addCleanup(self.key_patcher.stop)
@@ -110,7 +110,7 @@ class StudyApiTests(TestCase):
         messages = [{"role": "user", "content": "Explain"}, {"role": "assistant", "content": "Earlier answer"}, {"role": "user", "content": "Why?"}]
         response = self.client.post(f"/api/notes/{self.note.pk}/chat/", {"messages": messages, "content": "Spoofed note"}, format="json")
         self.assertEqual(response.status_code, 200)
-        provider.assert_called_once_with("dummy-key", self.note.content, messages)
+        provider.assert_called_once_with(self.note.content, messages, api_key="dummy-key")
         self.note.refresh_from_db()
         self.assertNotEqual(self.note.content, "An explanation")
 
@@ -131,7 +131,7 @@ class StudyApiTests(TestCase):
         response = self.client.post(f"/api/notes/{self.note.pk}/quiz/", {}, format="json")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["note_id"], str(self.note.pk))
-        provider.assert_called_once_with("dummy-key", self.note.content)
+        provider.assert_called_once_with(self.note.content, api_key="dummy-key")
         self.assertFalse(Quiz.objects.exists())
         provider.reset_mock()
         self.assertEqual(self.client.post(f"/api/notes/{self.note.pk}/quiz/", {"instructions": "Unexpected"}, format="json").status_code, 400)
@@ -229,17 +229,17 @@ class GeminiTests(SimpleTestCase):
 
     def test_chat_maps_history_without_putting_note_in_system_instruction(self):
         messages = [{"role": "user", "content": "Explain"}, {"role": "assistant", "content": "Prior"}, {"role": "user", "content": "Why?"}]
-        self.assertEqual(gemini.explain_note("dummy-key", "Private note", messages), {"role": "assistant", "content": "Explanation"})
+        self.assertEqual(gemini.explain_note("Private note", messages, api_key="dummy-key"), {"role": "assistant", "content": "Explanation"})
         config = self.sdk.models.generate_content.call_args.kwargs
         self.assertNotIn("Private note", config["config"].system_instruction)
         self.assertEqual([item.role for item in config["contents"]], ["user", "user", "model", "user"])
         self.assertIsNone(config["config"].tools)
-        self.assertEqual(self.client_factory.call_args.kwargs["http_options"].retry_options.attempts, 2)
+        self.assertEqual(self.client_factory.call_args.kwargs["http_options"].retry_options.attempts, 1)
 
     def test_quiz_uses_structured_output_and_assigns_question_ids(self):
         data = {"title": "Practice", "questions": [question(id="untrusted") for _ in range(5)]}
         self.sdk.models.generate_content.return_value = SimpleNamespace(text=json.dumps(data))
-        quiz = gemini.generate_quiz("dummy-key", "Saved note")
+        quiz = gemini.generate_quiz("Saved note", api_key="dummy-key")
         self.assertEqual([q["id"] for q in quiz["questions"]], ["q1", "q2", "q3", "q4", "q5"])
         self.assertEqual(self.sdk.models.generate_content.call_args.kwargs["config"].response_json_schema, gemini.QUIZ_SCHEMA)
 
@@ -251,20 +251,28 @@ class GeminiTests(SimpleTestCase):
             with self.subTest(code=code):
                 self.sdk.models.generate_content.side_effect = failure
                 with self.assertRaises(gemini.AIError) as result:
-                    gemini.explain_note("dummy-key", "note", [{"role": "user", "content": "Explain"}])
+                    gemini.explain_note("note", [{"role": "user", "content": "Explain"}], api_key="dummy-key")
                 self.assertEqual(result.exception.code, code)
                 self.assertNotIn("secret", str(result.exception))
+                self.assertNotIn("secret", str(mock_logger.mock_calls))
 
     def test_invalid_or_oversized_provider_responses_are_rejected(self):
         for text in ("not json", "[]", '{"questions": []}', "x" * 65_537, ""):
             self.sdk.models.generate_content.return_value = SimpleNamespace(text=text)
             with self.assertRaises(gemini.AIError):
-                gemini.generate_quiz("dummy-key", "note")
+                gemini.generate_quiz("note", api_key="dummy-key")
 
     @override_settings(GEMINI_MODEL="")
     def test_missing_configuration_never_contacts_provider(self):
         with self.assertRaises(gemini.AIError) as result:
-            gemini.generate_quiz("dummy-key", "note")
+            gemini.generate_quiz("note", api_key="dummy-key")
+        self.assertEqual(result.exception.code, "unavailable")
+        self.client_factory.assert_not_called()
+
+    @override_settings(GEMINI_API_KEY="")
+    def test_missing_server_key_without_personal_key_never_contacts_provider(self):
+        with self.assertRaises(gemini.AIError) as result:
+            gemini.generate_quiz("note")
         self.assertEqual(result.exception.code, "unavailable")
         self.client_factory.assert_not_called()
 

@@ -1,4 +1,5 @@
 import json
+import uuid
 
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
@@ -6,11 +7,8 @@ from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 
+from .auth_crypto import build_aad, encrypt_api_key
 from .models import Note, Quiz, UserAPI
-
-import uuid
-
-from .auth_crypto import encrypt_api_key
 
 
 class TextField(serializers.CharField):
@@ -122,28 +120,30 @@ class RegisterSerializer(serializers.Serializer):
     password = TextField(max_length=4096, write_only=True)
 
     def validate_username(self, value):
-        value = value.strip()
+        value = User.normalize_username(value.strip())
+        try:
+            User._meta.get_field("username").run_validators(value)
+        except ValidationError as exc:
+            raise serializers.ValidationError(list(exc.messages))
         if User.objects.filter(username__iexact=value).exists():
             raise serializers.ValidationError("A user with that username already exists.")
         return value
 
-    def validate_password(self, value):
+    def validate(self, attrs):
         try:
-            validate_password(value)
+            validate_password(attrs["password"], user=User(username=attrs["username"]))
         except ValidationError as exc:
-            raise serializers.ValidationError(list(exc.messages))
-        return value
+            raise serializers.ValidationError({"password": list(exc.messages)})
+        return attrs
 
     def create(self, validated_data):
         return User.objects.create_user(**validated_data)
 
 
-## for API key storage:
-
 class UserAPISerializer(serializers.ModelSerializer):
-    api_key = serializers.CharField(
+    api_key = TextField(
         write_only=True,
-        trim_whitespace=False,
+        max_length=512,
         style={"input_type": "password"},
     )
 
@@ -152,11 +152,16 @@ class UserAPISerializer(serializers.ModelSerializer):
         fields = ["id", "api_key", "created_at"]
         read_only_fields = ["id", "created_at"]
 
+    def validate_api_key(self, value):
+        if not value.isascii() or any(character.isspace() or not character.isprintable() for character in value):
+            raise serializers.ValidationError("Use an ASCII API key without whitespace or control characters.")
+        return value
+
     def create(self, validated_data):
         plaintext = validated_data.pop("api_key")
         user = self.context["request"].user
         key_id = uuid.uuid4()
-        aad = f"user:{user.pk}:key:{key_id}".encode("utf-8")
+        aad = build_aad(user.pk, key_id)
         ciphertext = encrypt_api_key(plaintext, aad)
         return UserAPI.objects.create(
             id=key_id,

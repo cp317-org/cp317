@@ -1,9 +1,12 @@
 """Callable AI operations; no HTTP requests or database writes at import time."""
 
+import asyncio
 import json
 import logging
 import time
 import uuid
+from contextlib import contextmanager
+from threading import BoundedSemaphore
 
 import httpx
 from asgiref.sync import async_to_sync
@@ -12,6 +15,8 @@ from google import genai
 from google.genai import errors, types
 
 logger = logging.getLogger(__name__)
+# The production worker has four threads. Keep two available for ordinary API work.
+_provider_slots = BoundedSemaphore(2)
 
 STUDY_INSTRUCTION = (
     "You are a concise notetaking agent for students who want to improve their notes and study a topic "
@@ -59,31 +64,58 @@ class AIError(Exception):
 
 
 def _provider_error_reason(exc):
-    """Return a stable provider reason code without exposing response content."""
+    """Recognize actionable key errors without exposing arbitrary provider content."""
     details = exc.details
     if not isinstance(details, dict):
         return None
     error = details.get("error", details)
-    if not isinstance(error, dict):
+    if not isinstance(error, dict) or not isinstance(error.get("details"), list):
         return None
-    for item in error.get("details", []):
-        if isinstance(item, dict) and isinstance(item.get("reason"), str):
-            return item["reason"]
+    for item in error["details"]:
+        reason = item.get("reason") if isinstance(item, dict) else None
+        if isinstance(reason, str) and reason in {"API_KEY_INVALID", "API_KEY_SERVICE_BLOCKED"}:
+            return reason
     return None
 
 
-@async_to_sync
-async def _generate(api_key, contents, *, quiz=False):
-    """Call the AI provider and return its text; request timeouts are enforced upstream."""
-    if not api_key or not settings.GEMINI_MODEL:
-        raise AIError("AI is not configured. Notes and saved quizzes are still available.", "unavailable")
+@contextmanager
+def operation(name):
+    """Measure the complete operation, including validation of provider output."""
     started = time.monotonic()
     request_id = uuid.uuid4().hex
     outcome = "failed"
+    acquired = False
     try:
-        async with genai.Client(
+        acquired = _provider_slots.acquire(blocking=False)
+        if not acquired:
+            raise AIError("AI is busy. Please try again shortly.", "unavailable")
+        yield
+        outcome = "ok"
+    except AIError as exc:
+        outcome = exc.code
+        raise
+    finally:
+        if acquired:
+            _provider_slots.release()
+        logger.info("AI request=%s operation=%s outcome=%s duration_ms=%d",
+                    request_id, name, outcome, (time.monotonic() - started) * 1000)
+
+
+@async_to_sync
+async def _generate(contents, *, quiz=False, api_key=None):
+    """Bound provider work so a stalled request releases its serving thread."""
+    # Only users without a saved key use the explicitly configured server key.
+    api_key = settings.GEMINI_API_KEY if api_key is None else api_key
+    if (not isinstance(api_key, str) or not api_key or len(api_key) > 512 or not api_key.isascii()
+            or any(character.isspace() or not character.isprintable() for character in api_key)
+            or not settings.GEMINI_MODEL):
+        raise AIError("AI is not configured. Notes and saved quizzes are still available.", "unavailable")
+    # A retry could duplicate a billable generation after an ambiguous failure.
+    try:
+        async with asyncio.timeout(settings.GEMINI_TIMEOUT_SECONDS), genai.Client(
             api_key=api_key,
-            http_options=types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=2)),
+            http_options=types.HttpOptions(timeout=int(settings.GEMINI_TIMEOUT_SECONDS * 1000),
+                                           retry_options=types.HttpRetryOptions(attempts=1)),
         ).aio as client:
             response = await client.models.generate_content(
                 model=settings.GEMINI_MODEL,
@@ -97,16 +129,15 @@ async def _generate(api_key, contents, *, quiz=False):
         text = response.text
         if not isinstance(text, str) or not text.strip() or len(text.encode("utf-8")) > 65_536:
             raise AIError()
-        outcome = "ok"
         return text
-    except httpx.TimeoutException as exc:
+    except (httpx.TimeoutException, TimeoutError) as exc:
         raise AIError("AI took too long. Please try again.", "timeout") from exc
     except errors.APIError as exc:
         reason = _provider_error_reason(exc)
-        logger.warning("AI provider request=%s status=%s reason=%s", request_id, exc.code, reason)
-        if reason in {"API_KEY_INVALID", "API_KEY_SERVICE_BLOCKED"}:
+        logger.warning("AI provider status=%s reason=%s", exc.code, reason)
+        if reason is not None:
             raise AIError(
-                "The saved key is invalid or not enabled for the Gemini API. Replace it with an active Gemini API key.",
+                "The Gemini key is invalid or not enabled for the Gemini API. Replace it with an active Gemini API key.",
                 "unavailable",
             ) from exc
         if exc.code == 504:
@@ -116,11 +147,9 @@ async def _generate(api_key, contents, *, quiz=False):
         raise AIError("The AI provider could not complete the request.") from exc
     except httpx.RequestError as exc:
         raise AIError("The AI provider could not be reached.") from exc
-    finally:
-        logger.info("AI request=%s outcome=%s duration_ms=%d", request_id, outcome, (time.monotonic() - started) * 1000)
 
 
-def explain_note(api_key, note_content, messages):
+def explain_note(note_content, messages, *, api_key=None):
     """Answer against the saved note and the client's validated conversation."""
     contents = [types.Content(role="user", parts=[types.Part.from_text(text="Study note:\n" + note_content)])]
     contents.extend(
@@ -130,20 +159,20 @@ def explain_note(api_key, note_content, messages):
         )
         for message in messages
     )
-    text = _generate(api_key, contents)
+    text = _generate(contents, api_key=api_key)
     if len(text) > 12_000:
         raise AIError()
     return {"role": "assistant", "content": text}
 
 
-def generate_quiz(api_key, note_content):
+def generate_quiz(note_content, *, api_key=None):
     """Produce a draft with stable local question IDs; persistence is a separate action."""
     text = _generate(
-        api_key,
         "Create exactly five multiple-choice practice questions about this note. "
         "Each question needs one correct answer, its zero-based answer_index, and an explanation. "
         "Return a short title and questions.\n\nStudy note:\n" + note_content,
         quiz=True,
+        api_key=api_key,
     )
     try:
         data = json.loads(text)

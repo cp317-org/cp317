@@ -1,10 +1,11 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
-    branches: [main, develop]
+    branches: ['**']
   pull_request:
-    branches: [main, develop, 'codex/**']
+    branches: [main, develop, 'release/**']
 
 permissions:
   contents: read
@@ -64,10 +65,21 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - run: pip install --require-hashes -r requirements.txt
+      - run: pip install -r ../infra/requirements-checks.txt
+      - name: Validate storage template and security constraints offline
+        run: bash ../scripts/check-infrastructure.sh
+      - name: Test hosted smoke-check client without cloud access
+        run: python -m unittest discover -s ../scripts -p test_smoke_deployment.py
+      - name: Test clean release packaging
+        run: python -m unittest discover -s ../scripts -p test_package_release.py
       - run: python manage.py check
       - run: python manage.py makemigrations --check --dry-run
       - run: python manage.py migrate --noinput
       - run: python manage.py test
+      - name: Production middleware and migration upgrade checks
+        env:
+          CP317_DISPOSABLE_TESTS: "1"
+        run: python ../scripts/test_production.py
 
   compose:
     runs-on: ubuntu-latest
@@ -80,7 +92,13 @@ jobs:
       - name: Prepare local configuration
         run: node --input-type=module -e "import {ensureLocalEnvironment} from './scripts/environment.mjs'; ensureLocalEnvironment(process.cwd());"
       - run: docker compose config --quiet
+      - name: Validate production Compose and the pinned Caddy configuration
+        run: bash scripts/check-production-config.sh
+      - name: Verify backups against disposable PostgreSQL
+        run: bash scripts/test-backup.sh
       - run: docker compose up --build --wait --wait-timeout 180
+      - name: Verify production encryption key mounts with the built image
+        run: CP317_TEST_IMAGE="$(docker compose images -q backend)" bash scripts/test-secret-mount.sh
       - name: Check browser entrypoint and proxied database health
         # A running frontend container may reset requests while Vite starts.
         # These retries stop once startup succeeds; they are not a health poll.

@@ -3,9 +3,12 @@ from rest_framework.views import exception_handler
 from rest_framework.response import Response
 
 from .gemini import AIError
+from .auth_crypto import KeyStorageError
 
 
 def api_exception_handler(exc, context):
+    if isinstance(exc, KeyStorageError):
+        return Response({"detail": str(exc)}, status=503)
     if isinstance(exc, AIError):
         status = {"timeout": 504, "unavailable": 503}.get(exc.code, 502)
         return Response({"detail": str(exc)}, status=status)

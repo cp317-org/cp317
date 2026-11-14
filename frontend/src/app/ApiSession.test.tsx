@@ -56,3 +56,36 @@ it('keeps failed authentication visible without opening a private workspace', as
   expect(await screen.findByRole('alert')).toHaveTextContent('Invalid username or password.')
   expect(screen.queryByLabelText('Note title')).not.toBeInTheDocument()
 })
+
+it('clears private state when sign out confirms the session already expired', async () => {
+  let expired = false
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/auth/me/')) return expired ? json({}, 403) : json({ user: { id: '1', username: 'student' } })
+    if (url.endsWith('/auth/logout/')) { expired = true; return json({}, 403) }
+    if (url.endsWith('/health/')) return json({ status: 'ok', database: 'ok' })
+    if (url.endsWith('/notes/')) return json([{ id: 'private', title: 'Private note', content: 'Private content', updated_at: '2026-10-29T12:00:00Z' }])
+    return json([])
+  }))
+  render(<App />)
+  fireEvent.change(screen.getByRole('combobox', { name: 'Data source' }), { target: { value: 'api' } })
+  await waitFor(() => expect(screen.getByLabelText('Note title')).toHaveValue('Private note'))
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+  await screen.findByRole('button', { name: 'Sign in' })
+  expect(screen.queryByDisplayValue('Private note')).not.toBeInTheDocument()
+})
+
+it('shows logout network failures while browsing discussions', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/auth/me/')) return json({ user: { id: '1', username: 'student' } })
+    if (url.endsWith('/auth/logout/')) throw new TypeError('offline')
+    if (url.endsWith('/health/')) return json({ status: 'ok', database: 'ok' })
+    return json([])
+  }))
+  render(<App />)
+  fireEvent.change(screen.getByRole('combobox', { name: 'Data source' }), { target: { value: 'api' } })
+  await screen.findByRole('button', { name: 'Sign out' })
+  fireEvent.click(screen.getByRole('button', { name: 'Discussions' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Cannot connect')
+  expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
+})

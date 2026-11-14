@@ -17,7 +17,7 @@ class ModelTests(TestCase):
 
     def test_user_cannot_follow_same_person_twice(self):
         UserFollowsUser.objects.create(follower=self.user1, following=self.user2)
-        
+
         with self.assertRaises(IntegrityError):
             UserFollowsUser.objects.create(follower=self.user1, following=self.user2)
 
@@ -25,7 +25,7 @@ class ModelTests(TestCase):
         group = Group.objects.create(name="CS Study Group", owner=self.user1)
         forum = Forum.objects.create(title="Help with Python", owner=self.user1, group=group)
         comment = Comment.objects.create(forum=forum, owner=self.user2, content="Try using a list comprehension.")
-        
+
         self.assertEqual(str(comment), "Comment by bob on Help with Python")
 
 
@@ -42,7 +42,7 @@ class SerializerTests(TestCase):
             "reason": "This is bad"
         })
         self.assertFalse(serializer.is_valid())
-        self.assertIn("You must report either a forum post or a comment.", str(serializer.errors))
+        self.assertIn("You must report either a forum post or a comment, or a shared file.", str(serializer.errors))
 
     def test_report_cannot_have_both_forum_and_comment(self):
         serializer = ReportSerializer(data={
@@ -80,7 +80,7 @@ class ForumApiTests(APITestCase):
         }
 
     def test_post_creation_sets_owner_and_persists_ui_fields(self):
-        response = self.client.post(self.posts_url, self.post_payload(owner_username="bob", group="not-a-group"), format="json")
+        response = self.client.post(self.posts_url, self.post_payload(owner_username="bob"), format="json")
 
         self.assertEqual(response.status_code, 201)
         post = Forum.objects.get()
@@ -189,7 +189,7 @@ class ReportEndpointTests(APITestCase):
         }, format="json")
 
         self.assertEqual(missing.status_code, 400)
-        self.assertIn("You must report either a forum post or a comment.", str(missing.data))
+        self.assertIn("You must report either a forum post or a comment, or a shared file.", str(missing.data))
         self.assertEqual(conflicting.status_code, 400)
         self.assertIn("You cannot report a forum and a comment at the same time.", str(conflicting.data))
         self.assertEqual(Report.objects.count(), 0)
@@ -243,7 +243,7 @@ class VoteApiTests(APITestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data["upvotes"], 1)
         self.assertEqual(res.data["downvotes"], 0)
-        
+
         self.forum.refresh_from_db()
         self.assertEqual(self.forum.upvotes, 1)
         self.assertEqual(self.forum.downvotes, 0)
@@ -254,27 +254,27 @@ class VoteApiTests(APITestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data["upvotes"], 0)
         self.assertEqual(res.data["downvotes"], 1)
-        
+
         self.forum.refresh_from_db()
         self.assertEqual(self.forum.upvotes, 0)
         self.assertEqual(self.forum.downvotes, 1)
 
     def test_switch_and_toggle_votes_on_forum(self):
         url = f"/api/forums/posts/{self.forum.id}/vote/"
-        
+
         # 1. Upvote
         self.client.post(url, {"type": "upvote"}, format="json")
         self.forum.refresh_from_db()
         self.assertEqual(self.forum.upvotes, 1)
         self.assertEqual(self.forum.downvotes, 0)
-        
+
         # 2. Switch to downvote
         res2 = self.client.post(url, {"type": "downvote"}, format="json")
         self.assertEqual(res2.status_code, 200)
         self.forum.refresh_from_db()
         self.assertEqual(self.forum.upvotes, 0)
         self.assertEqual(self.forum.downvotes, 1)
-        
+
         # 3. Toggle off (click downvote again)
         res3 = self.client.post(url, {"type": "downvote"}, format="json")
         self.assertEqual(res3.status_code, 200)
@@ -287,27 +287,27 @@ class VoteApiTests(APITestCase):
         res = self.client.post(url, {"type": "upvote"}, format="json")
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data["upvotes"], 1)
-        
+
         self.comment.refresh_from_db()
         self.assertEqual(self.comment.upvotes, 1)
         self.assertEqual(self.comment.downvotes, 0)
 
     def test_switch_and_toggle_votes_on_comment(self):
         url = f"/api/forums/comments/{self.comment.id}/vote/"
-        
+
         # 1. Upvote
         self.client.post(url, {"type": "upvote"}, format="json")
         self.comment.refresh_from_db()
         self.assertEqual(self.comment.upvotes, 1)
         self.assertEqual(self.comment.downvotes, 0)
-        
+
         # 2. Switch to downvote
         res2 = self.client.post(url, {"type": "downvote"}, format="json")
         self.assertEqual(res2.status_code, 200)
         self.comment.refresh_from_db()
         self.assertEqual(self.comment.upvotes, 0)
         self.assertEqual(self.comment.downvotes, 1)
-        
+
         # 3. Toggle off
         res3 = self.client.post(url, {"type": "downvote"}, format="json")
         self.assertEqual(res3.status_code, 200)
@@ -332,24 +332,26 @@ class DeleteApiTests(APITestCase):
         self.alice = User.objects.create_user(username="alice", password="password123")
         self.bob = User.objects.create_user(username="bob", password="password123")
         self.charlie = User.objects.create_user(username="charlie", password="password123")
-        
+
         self.group = Group.objects.create(name="Test Group", owner=self.alice)
         self.forum = Forum.objects.create(title="Help", content="Body", owner=self.alice, group=self.group)
         self.comment = Comment.objects.create(forum=self.forum, owner=self.bob, content="Reply")
 
-    def test_owner_can_hard_delete_forum(self):
+    def test_owner_can_remove_forum(self):
         self.client.force_authenticate(user=self.alice)
         url = f"/api/forums/posts/{self.forum.id}/"
-        
+
         res = self.client.delete(url)
         self.assertEqual(res.status_code, 204)
-        self.assertFalse(Forum.objects.filter(id=self.forum.id).exists())
-        self.assertFalse(Comment.objects.filter(id=self.comment.id).exists())
+        self.forum.refresh_from_db()
+        self.assertTrue(self.forum.is_removed)
+        self.assertTrue(Comment.objects.filter(id=self.comment.id).exists())
+        self.assertEqual(self.client.get(f"/api/forums/posts/{self.forum.id}/comments/").status_code, 404)
 
     def test_non_owner_cannot_delete_forum(self):
         self.client.force_authenticate(user=self.charlie)
         url = f"/api/forums/posts/{self.forum.id}/"
-        
+
         res = self.client.delete(url)
         self.assertEqual(res.status_code, 403)
         self.assertTrue(Forum.objects.filter(id=self.forum.id).exists())
@@ -358,34 +360,37 @@ class DeleteApiTests(APITestCase):
         GroupMembership.objects.create(
             group=self.group, user=self.charlie, role=GroupMembership.Role.MODERATOR
         )
-        
+
         self.client.force_authenticate(user=self.charlie)
         url = f"/api/forums/posts/{self.forum.id}/"
-        
+
         res = self.client.delete(url)
         self.assertEqual(res.status_code, 204)
-        self.assertFalse(Forum.objects.filter(id=self.forum.id).exists())
+        self.forum.refresh_from_db()
+        self.assertTrue(self.forum.is_removed)
 
-    def test_comment_owner_can_hard_delete_comment(self):
+    def test_comment_owner_can_remove_comment(self):
         self.client.force_authenticate(user=self.bob)
         url = f"/api/forums/comments/{self.comment.id}/"
-        
+
         res = self.client.delete(url)
         self.assertEqual(res.status_code, 204)
-        self.assertFalse(Comment.objects.filter(id=self.comment.id).exists())
+        self.comment.refresh_from_db()
+        self.assertTrue(self.comment.is_removed)
 
     def test_forum_owner_can_delete_comments_on_their_post(self):
         self.client.force_authenticate(user=self.alice)
         url = f"/api/forums/comments/{self.comment.id}/"
-        
+
         res = self.client.delete(url)
         self.assertEqual(res.status_code, 204)
-        self.assertFalse(Comment.objects.filter(id=self.comment.id).exists())
+        self.comment.refresh_from_db()
+        self.assertTrue(self.comment.is_removed)
 
     def test_stranger_cannot_delete_comment(self):
         self.client.force_authenticate(user=self.charlie)
         url = f"/api/forums/comments/{self.comment.id}/"
-        
+
         res = self.client.delete(url)
         self.assertEqual(res.status_code, 403)
         self.assertTrue(Comment.objects.filter(id=self.comment.id).exists())

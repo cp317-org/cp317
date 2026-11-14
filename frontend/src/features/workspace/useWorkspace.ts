@@ -19,6 +19,7 @@ export function useWorkspace(mode: Mode, onSignOut?: () => Promise<void>) {
   const [notesError, setNotesError] = useState('')
   const [quizzesError, setQuizzesError] = useState('')
   const [saveError, setSaveError] = useState('')
+  const [logoutError, setLogoutError] = useState('')
   const [saveStatus, setSaveStatus] = useState('')
   const [saving, setSaving] = useState(false)
   const [revision, setRevision] = useState(0)
@@ -107,8 +108,9 @@ export function useWorkspace(mode: Mode, onSignOut?: () => Promise<void>) {
   async function logout() {
     if (!onSignOut || !canLeave()) return
     setSaving(true)
+    setLogoutError('')
     try { await onSignOut() }
-    catch (error) { setSaveError(errorMessage(error)) }
+    catch (error) { setLogoutError(errorMessage(error)) }
     finally { setSaving(false) }
   }
 
@@ -120,7 +122,7 @@ export function useWorkspace(mode: Mode, onSignOut?: () => Promise<void>) {
   return {
     client, notes, quizzes, draft, view, setView, selectedQuiz, setSelectedQuiz,
     search, setSearch, preview, setPreview, notesLoading, quizzesLoading,
-    notesError, quizzesError, saveError, saveStatus, saving, libraryOpen,
+    notesError, quizzesError, saveError, logoutError, saveStatus, saving, libraryOpen,
     setLibraryOpen, savedNote, dirty, activeQuiz, canLeave, openNote, editNote,
     saveNote, saveQuiz, reload, logout, term, filteredNotes, filteredQuizzes, words,
   }

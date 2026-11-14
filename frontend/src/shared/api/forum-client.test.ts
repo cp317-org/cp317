@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { 
+import {
   createForumComment, createForumPost, listForumComments, listForumPosts, submitReport,
-  deleteForumPost, deleteForumComment, voteForumPost, voteForumComment 
+  deleteForumPost, deleteForumComment, voteForumPost, voteForumComment
 } from './forum-client'
 
 const postId = '22222222-2222-4222-8222-222222222222'
@@ -12,19 +12,17 @@ const report = {
   forum: postId, comment: null, reason: 'Spam', is_resolved: false, created_at: '2026-11-12T12:00:00Z',
 }
 
-// ADDED upvotes and downvotes here
 const post = {
   id: postId, title: 'Routing question', content: 'How does routing work?', category: 'Study Question', course: 'CP317',
   tags: ['routing'], owner_username: 'alice', group: null, group_name: null, is_removed: false,
   comment_count: 0, replies: [], created_at: '2026-11-12T12:00:00Z', updated_at: '2026-11-12T12:00:00Z',
-  upvotes: 0, downvotes: 0,
+  upvotes: 0, downvotes: 0, user_vote: null, can_delete: true,
 }
 
-// ADDED upvotes and downvotes here
 const comment = {
   id: commentId, forum: postId, owner_username: 'bob', content: 'Follow the next hop.', is_removed: false,
   created_at: '2026-11-12T12:01:00Z', updated_at: '2026-11-12T12:01:00Z',
-  upvotes: 0, downvotes: 0,
+  upvotes: 0, downvotes: 0, user_vote: null, can_delete: true,
 }
 
 const json = (body: unknown, status = 201) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -166,22 +164,31 @@ describe('forum deletion and voting', () => {
   })
 
   it('votes on a forum post and returns the new counts', async () => {
-    const fetch = vi.fn().mockResolvedValue(json({ upvotes: 1, downvotes: 0 }))
+    const fetch = vi.fn().mockResolvedValue(json({ upvotes: 1, downvotes: 0, user_vote: 1 }))
     vi.stubGlobal('fetch', fetch)
 
-    await expect(voteForumPost(postId, 'upvote')).resolves.toEqual({ upvotes: 1, downvotes: 0 })
+    await expect(voteForumPost(postId, 'upvote')).resolves.toEqual({ upvotes: 1, downvotes: 0, user_vote: 1 })
     expect(fetch).toHaveBeenCalledWith(`/api/forums/posts/${postId}/vote/`, expect.objectContaining({
       method: 'POST', body: JSON.stringify({ type: 'upvote' }),
     }))
   })
 
   it('votes on a comment and returns the new counts', async () => {
-    const fetch = vi.fn().mockResolvedValue(json({ upvotes: 0, downvotes: 1 }))
+    const fetch = vi.fn().mockResolvedValue(json({ upvotes: 0, downvotes: 1, user_vote: -1 }))
     vi.stubGlobal('fetch', fetch)
 
-    await expect(voteForumComment(commentId, 'downvote')).resolves.toEqual({ upvotes: 0, downvotes: 1 })
+    await expect(voteForumComment(commentId, 'downvote')).resolves.toEqual({ upvotes: 0, downvotes: 1, user_vote: -1 })
     expect(fetch).toHaveBeenCalledWith(`/api/forums/comments/${commentId}/vote/`, expect.objectContaining({
       method: 'POST', body: JSON.stringify({ type: 'downvote' }),
     }))
+  })
+
+  it.each([
+    { upvotes: -1, downvotes: 0, user_vote: null },
+    { upvotes: 1.5, downvotes: 0, user_vote: 1 },
+    { upvotes: 0, downvotes: 0, user_vote: 2 },
+  ])('rejects malformed vote totals or selection: %j', async counts => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(counts)))
+    await expect(voteForumPost(postId, 'upvote')).rejects.toThrow('unexpected forum response')
   })
 })

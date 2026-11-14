@@ -2,7 +2,6 @@ import base64
 import struct
 from unittest.mock import patch
 
-from cryptography.exceptions import InvalidTag
 from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.db import OperationalError
@@ -15,7 +14,7 @@ from rest_framework.test import APIClient, APIRequestFactory
 from rest_framework.views import APIView
 from rest_framework.response import Response
 
-from .auth_crypto import _kek, build_aad, decrypt_api_key, encrypt_api_key
+from .auth_crypto import KeyStorageError, _kek, build_aad, decrypt_api_key, encrypt_api_key, validate_local_kek
 from .models import UserAPI
 from .serializers import UserAPISerializer
 
@@ -92,18 +91,24 @@ class KekConfigTests(TestCase):
         _kek.cache_clear()
 
     @override_settings(LOCAL_KEK_B64=None)
-    def test_missing_env_raises(self):
-        with self.assertRaises(ValueError):
+    def test_missing_setting_raises(self):
+        with self.assertRaises(KeyStorageError):
             _kek()
 
-    @override_settings(LOCAL_KEK_B64="short")
+    @override_settings(LOCAL_KEK_B64=base64.urlsafe_b64encode(b"short").decode())
     def test_wrong_length_raises(self):
-        with self.assertRaises((ValueError, base64.binascii.Error)):
+        with self.assertRaises(KeyStorageError):
             _kek()
 
     @override_settings(LOCAL_KEK_B64=TEST_KEK_B64)
     def test_correct_length_returns_32_bytes(self):
         self.assertEqual(len(_kek()), 32)
+
+    def test_malformed_settings_are_rejected_without_echoing_them(self):
+        for value in (None, 32, "!" * 44, "é" * 44, TEST_KEK_B64[:-1], TEST_KEK_B64 + "!"):
+            with self.subTest(value_type=type(value).__name__), self.assertRaises(KeyStorageError) as error:
+                validate_local_kek(value)
+            self.assertEqual(str(error.exception), "API key storage is unavailable. Please try again later.")
 
 
 class BuildAadTests(TestCase):
@@ -161,19 +166,19 @@ class RoundTripTests(KekTestCase):
 class AadBindingTests(KekTestCase):
     def test_wrong_aad_fails(self):
         ct = encrypt_api_key("secret", build_aad(1, "k1"))
-        with self.assertRaises(InvalidTag):
+        with self.assertRaises(KeyStorageError):
             decrypt_api_key(ct, build_aad(2, "k1"))
 
     def test_empty_aad_fails(self):
         ct = encrypt_api_key("secret", build_aad(1, "k1"))
-        with self.assertRaises(InvalidTag):
+        with self.assertRaises(KeyStorageError):
             decrypt_api_key(ct, b"")
 
     def test_swapped_between_users_fails(self):
         aad_alice = build_aad(1, "k1")
         aad_bob = build_aad(2, "k1")
         alice_ct = encrypt_api_key("alice-key", aad_alice)
-        with self.assertRaises(InvalidTag):
+        with self.assertRaises(KeyStorageError):
             decrypt_api_key(alice_ct, aad_bob)
 
 
@@ -196,32 +201,49 @@ class TamperTests(KekTestCase):
         aad = build_aad(1, "k1")
         ct = encrypt_api_key("secret", aad)
         start, _ = self._segments(ct)["wrapped_dek"]
-        with self.assertRaises((InvalidTag, ValueError)):
+        with self.assertRaises(KeyStorageError):
             decrypt_api_key(self._flip(ct, start), aad)
 
     def test_tampered_nonce_fails(self):
         aad = build_aad(1, "k1")
         ct = encrypt_api_key("secret", aad)
         start, _ = self._segments(ct)["nonce"]
-        with self.assertRaises(InvalidTag):
+        with self.assertRaises(KeyStorageError):
             decrypt_api_key(self._flip(ct, start), aad)
 
     def test_tampered_ciphertext_fails(self):
         aad = build_aad(1, "k1")
         ct = encrypt_api_key("secret", aad)
         start, _ = self._segments(ct)["ct"]
-        with self.assertRaises(InvalidTag):
+        with self.assertRaises(KeyStorageError):
             decrypt_api_key(self._flip(ct, start), aad)
 
     def test_truncated_blob_raises(self):
         aad = build_aad(1, "k1")
         ct = encrypt_api_key("secret", aad)
-        with self.assertRaises(Exception):
+        with self.assertRaises(KeyStorageError):
             decrypt_api_key(ct[:2], aad)
 
     def test_empty_blob_raises(self):
-        with self.assertRaises(Exception):
+        with self.assertRaises(KeyStorageError):
             decrypt_api_key(b"", build_aad(1, "k1"))
+
+    def test_invalid_envelope_length_and_oversized_payload_are_bounded(self):
+        aad = build_aad(1, "k1")
+        blob = encrypt_api_key("secret", aad)
+        for candidate in (struct.pack(">I", 2**32 - 1) + blob[4:], blob[:-16], b"x" * 17_000, None, 100):
+            with self.subTest(kind=type(candidate).__name__), self.assertRaises(KeyStorageError):
+                decrypt_api_key(candidate, aad)
+        with self.assertRaises(KeyStorageError):
+            encrypt_api_key("🔑" * 5000, aad)
+
+    def test_wrong_master_key_fails_closed(self):
+        aad = build_aad(1, "k1")
+        blob = encrypt_api_key("secret", aad)
+        with override_settings(LOCAL_KEK_B64=base64.urlsafe_b64encode(bytes(range(32))).decode()):
+            _kek.cache_clear()
+            with self.assertRaises(KeyStorageError):
+                decrypt_api_key(blob, aad)
 
 
 class UserAPIModelTests(KekTestCase):
@@ -293,10 +315,13 @@ class UserAPISerializerTests(KekTestCase):
         _, obj = self._save({"api_key": "k", "user": other.pk})
         self.assertEqual(obj.user, self.user)
 
-    def test_whitespace_preserved(self):
-        _, obj = self._save({"api_key": "  spaced  "})
-        aad = build_aad(obj.user_id, obj.id)
-        self.assertEqual(decrypt_api_key(bytes(obj.ciphertext), aad), "  spaced  ")
+    def test_invalid_key_text_is_rejected(self):
+        for value in ("", "  spaced  ", "line\nbreak", "control\x00", "x" * 513, 123, {}, None):
+            with self.subTest(value_type=type(value).__name__):
+                serializer = UserAPISerializer(data={"api_key": value}, context=self.context)
+                self.assertFalse(serializer.is_valid())
+                self.assertIn("api_key", serializer.errors)
+        self.assertEqual(UserAPI.objects.count(), 0)
 
     def test_requires_api_key(self):
         s = UserAPISerializer(data={}, context=self.context)

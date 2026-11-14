@@ -7,7 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app/backend
 COPY requirements.txt ./
 RUN pip install --no-cache-dir --require-hashes -r requirements.txt \
-    && useradd --create-home app
+    && useradd --create-home --uid 1000 --user-group app
 
 COPY --chown=app:app . .
 RUN mkdir -p /app/backend/staticfiles && chown app:app /app/backend/staticfiles
