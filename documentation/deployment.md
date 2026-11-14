@@ -1,6 +1,6 @@
 # Production deployment and Gemini runbook
 
-Sprint 2 runbook updated November 13, 2026. Production storage and the managed application secret have been provisioned; the application observed during this preparation remained on the earlier `e4776b7` release. Sprint 2 backend/frontend deployment and hosted acceptance are still pending. Historical core-app acceptance below was recorded November 1, 2026 in Toronto (November 2 UTC) and must not be reused as evidence for this release. Gemini acceptance is blocked until a usable provider key and model are configured. Track current results in the [Sprint 2 acceptance record](sprint-2-acceptance.md).
+Sprint 2 runbook updated November 13, 2026. Backend `f5d886cb55ccafcfe4eeda02246e283b47904a84` is deployed and healthy; matching frontend Amplify job `6` succeeded at 10:49:29 p.m. Toronto. Hosted two-user HTTP checks, browser Markdown/PDF upload-refresh-download, real S3 access controls, backend-restart persistence and database/key/object recovery checks passed. Remaining acceptance evidence and deferred Gemini checks are listed in the [Sprint 2 acceptance record](sprint-2-acceptance.md). Historical core-app acceptance from November 1, 2026 remains below and is not evidence for this release.
 
 ## Deployment inventory
 
@@ -15,10 +15,12 @@ Sprint 2 runbook updated November 13, 2026. Production storage and the managed a
 | Amplify production branch | Inspect the branch whose display name is `production` in Amplify before releasing; its existing Git mapping is unchanged by this review. |
 | Frontend URL | [Production Studyspace](https://production.d3j5now5dnu5kv.amplifyapp.com) |
 | Initial maintenance release | `678c1f1`; the same application code was verified in Amplify build `2` |
-| Pre-upgrade application observed during Sprint 2 preparation | `e4776b7`; record the final backend and frontend commits after deployment |
+| Pre-upgrade application observed during Sprint 2 preparation | `e4776b7`; retained as historical pre-migration evidence |
+| Current Sprint 2 backend | `f5d886cb55ccafcfe4eeda02246e283b47904a84`; deployed and healthy |
+| Sprint 2 frontend publication | Job `6`, `f5d886cb55ccafcfe4eeda02246e283b47904a84`, succeeded November 13 at 10:49:29 p.m. Toronto; prior job `5` for `a074eff` also succeeded |
 | Production study-resource bucket | `cp317-study-resources-product-studyresourcesbucket-taa9ziklrduo`, created by `cp317-study-resources-production` in `us-east-2` |
 | Managed application secret | Secrets Manager `cp317/production/application`; existing Django/database values preserved, new encryption key initialized only after checking there were no stored user keys |
-| Backend storage identity | [IoT certificate/process credentials](workload-identity.md); provisioning and live issuance verification remain release gates |
+| Backend storage identity | [IoT certificate/process credentials](workload-identity.md); actual `custom-process` issuance and scoped S3 probe passed; refresh unit-tested, real expiry/renewal not observed |
 | Server releases | `/srv/cp317/releases/<shortsha>`; never edit an existing release directory |
 | Active release pointer | Resolve `/srv/cp317/current` with `readlink -f /srv/cp317/current`; the target directory name is the active image tag |
 | Server command wrapper | `/usr/local/bin/cp317`; updated version resolves the release/image and discovers standard key/identity paths when present |
@@ -171,6 +173,31 @@ Record each result, its timestamp, and the frontend/backend commits:
 - Run the backup restore check, and demonstrate an application rollback with a compatible schema.
 - Complete real Gemini checks only after its key and model are configured.
 
+### Sprint 2 deployment checkpoint
+
+The backend at `f5d886c` passed [CI run 43553051415](https://github.com/cp317-org/cp317/actions/runs/43553051415): **430 tests** across the recorded suites (227 Django, 140 frontend, 44 Node, 14 smoke-client, three packaging and two production middleware/upgrade). The earlier 400- and 428-test runs remain historical evidence in the acceptance record.
+
+| Hosted check | Result and limits |
+| --- | --- |
+| Backend and production-route health | Healthy; Amplify job `6` succeeded for the same `f5d886c` commit as the backend. |
+| Two-user HTTP acceptance | Passed with fixture `CP317 smoke 20261114T034750Z-ea24ae32`, at approximately November 13, 10:47 p.m. Toronto. Covers authentication/CSRF/cookies, note/quiz ownership, personal-key CRUD, membership/privacy, real Markdown/PDF bytes, group-owner moderation and sign-out/sign-in persistence. AI skipped; no service-restart claim. |
+| Workload credentials and storage permissions | Real `custom-process` credentials issued; upload/download and AES256 encryption passed. Bucket listing and reads/writes outside `resources/` were denied. Deleted-object access was denied. |
+| Secret delivery | Secrets Manager retrieval matched the preserved Django/database values and the delivered unique encryption key. No secret values recorded. |
+| Database restoration | Pre-migration dump `/var/backups/cp317/cp317-20261114T033739Z-753457.dump` and post-fixture dump `/var/backups/cp317/cp317-20261114T034126Z-756042.dump` both passed all-public-table content/sequence fingerprint checks. Scratch databases were verified removed. |
+| Final post-browser backup | `/var/backups/cp317/cp317-20261114T040553Z-765831.dump` was created after browser acceptance. This newest dump was not separately restored; the two earlier dumps above passed restoration. All production containers were healthy at the final check. |
+| Encrypted-key recovery | Restored post-fixture database passed `check_key_storage` with its matching key. The synthetic test key was removed from the live database. This proves fixture decryption, not a real Gemini call. |
+| Resource recovery | An operator recovered the original S3 object version and verified matching bytes. |
+| Backend-restart persistence | `sudo cp317 restart-backend` recreated the backend successfully on `f5d886c`; the original authenticated session survived. The acceptance user's three notes, two quizzes, three groups, three forums and two resource records were unchanged, and both Markdown/PDF downloads matched their original bytes. Health remained database-ready. Completed November 13 at 10:59:10 p.m. Toronto; evidence `output/review/aws-restart-persistence.json`. This was a backend recreation, not a full-server reboot or schema rollback. |
+| Browser notes and input checks | Safari login, empty-note validation, valid save/reload/preview and the expected unconfigured-AI `503` passed. A hosted non-sensitive XSS fixture rendered without image/script elements, event-handler attributes or JavaScript URLs; normal bold formatting and the note title remained intact. |
+| Browser resource and persistence journey | Live Chromium UI uploaded a 594-byte PDF and 135-byte Markdown file. After a full-page reload and reopening the private community/post, both download clicks returned exact original bytes/SHA-256. UI logout/sign-in preserved both files, a reply and an upvote. Evidence: `output/review/aws-hosted-browser-checks.json`. |
+| Safari resource scope | Resource refresh and both downloads passed: the local 594-byte PDF and 135-byte Markdown file matched their uploaded bytes at November 13, 11:03:17 and 11:03:56 p.m. Toronto respectively. Full-page reload restored the authenticated session and four saved notes; the app was left on the Sprint 2 deployment review note's Preview. File-picker automation left upload disabled, so this is not a Safari upload pass. The complete upload/refresh/download journey passed in Chromium. |
+
+Local operator logs are `/tmp/cp317-hosted-smoke-regional.log`, `/tmp/cp317-live-storage-probe.log`, `/tmp/cp317-hosted-restore-before.log`, `/tmp/cp317-hosted-restore-after.log` and `/tmp/cp317-hosted-key-recovery.log`. Retain redacted evidence with the course handoff; do not publish credentials or signed URLs.
+
+The first hosted file-download run failed because a global S3 signed URL returned a `307` redirect. [Commit `f5d886c`](https://github.com/cp317-org/cp317/commit/f5d886cb55ccafcfe4eeda02246e283b47904a84) selects regional virtual-hosted S3 URLs and adds an actual-SDK presigning regression; the subsequent regional-host HTTP run passed. The initial CI fixture-cleanup failure was fixed in [`a074eff`](https://github.com/cp317-org/cp317/commit/a074eff5a3f5d50f66a131e358889ae479fc2b8c). The workload configuration in [`c6f6d4f`](https://github.com/cp317-org/cp317/commit/c6f6d4fe0729683c75d042122bce0be1ba501084) also sets both SDK profile variables so inherited `AWS_DEFAULT_PROFILE` cannot shadow the selected workload profile.
+
+No Sprint 2 application/schema rollback or hour-long live credential-refresh observation has been completed. SDK refresh is covered by unit tests. Real Gemini is deferred until the teammate supplies a usable key; full accessibility, course reconciliation and independent final review remain open.
+
 ### Deployment evidence
 
 This is historical core-release evidence from November 1, 2026 (Toronto), not Sprint 2 acceptance. Initial acceptance passed on `d2f01a1`, followed by maintenance release `678c1f1`. The deployment operator confirmed:
@@ -210,7 +237,7 @@ backup_file=/var/backups/cp317/COPY-THE-BACKUP-FILENAME.dump
 sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws cp317 restore-check "$backup_file"
 ```
 
-`restore-check` restores into a distinct `cp317_restorecheck_...` database, compares every public table's restored content and sequence values against the dump's own snapshot, then removes the scratch database. It never replaces the production database. The Sprint 2 implementation fingerprints row content independently of row order, so equal row counts cannot conceal changed values. Local tests cover added tables, multiline notes, concurrent source changes after backup, file permissions, failed restores, and scratch cleanup. The older live server count-only restore-check passed with `3` users, `1` note, and `1` quiz, and removed its scratch database.
+`restore-check` restores into a distinct `cp317_restorecheck_...` database, compares every public table's restored content and sequence values against the dump's own snapshot, then removes the scratch database. It never replaces the production database. The Sprint 2 implementation fingerprints row content independently of row order, so equal row counts cannot conceal changed values. Both production dumps listed in the Sprint 2 checkpoint passed this full comparison. Local tests cover added tables, multiline notes, concurrent source changes after backup, file permissions, failed restores, and scratch cleanup. The older count-only result with `3` users, `1` note and `1` quiz remains historical evidence only.
 
 Daily host dumps are installed at **03:15 UTC** through `/etc/cron.d/cp317-backup`. `/usr/local/sbin/cp317-backup` uses the active-release wrapper, logs to `/var/log/cp317-backup.log`, and prunes only completed deployment dumps older than 14 days after a successful backup. Log rotation keeps eight weekly rotations with private file permissions. Both a manual invocation and the November 2, 2026 `03:15 UTC` cron run succeeded; check the log for subsequent unattended runs.
 
@@ -230,6 +257,8 @@ The release procedure must preserve database and certificate volumes. Do not use
 
 ## Application rollback
 
+No compatible Sprint 2 rollback has been exercised. Do not select `a074eff` as a known-good rollback target: it predates the regional S3 download fix and failed the hosted download check. A rollback candidate must include a verified fix for that behavior as well as compatible migrations, key delivery and workload identity. A successful scratch restore does not demonstrate production schema rollback.
+
 Before deployment, record the previous release directory, image tag, and database backup. Confirm the new schema is still compatible with the previous application and its key-delivery method. For a reviewed previous release that includes the guarded `restart-backend` command, rebuild and check that candidate before replacing only the backend:
 
 ```sh
@@ -246,7 +275,7 @@ Changing an image does not reverse a database migration. If compatibility is unc
 
 ## Enable Gemini when the teammate supplies it
 
-Live AI acceptance remains pending; core sign-in, notes, and saved-quiz storage can be verified separately. Configure the model and stable encryption key as described in the [AWS handoff](aws-handoff.md#private-backend-configuration-and-preflight). Students can save their personal provider key in the signed-in **API keys** page. To explicitly enable a shared server fallback for users with no saved key, configure:
+Live AI acceptance is deferred until the teammate supplies a usable provider key; hosted core sign-in, notes and saved-quiz HTTP checks have passed separately. Configure the model and stable encryption key as described in the [AWS handoff](aws-handoff.md#private-backend-configuration-and-preflight). Students can save their personal provider key in the signed-in **API keys** page. To explicitly enable a shared server fallback for users with no saved key, configure:
 
 ```dotenv
 GEMINI_API_KEY=<private backend key>
