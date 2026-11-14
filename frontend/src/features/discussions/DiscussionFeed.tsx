@@ -17,6 +17,7 @@ type Props = {
 export function DiscussionFeed({ model, communities, search, communityId, currentUsername, openPost, openCommunity }: Props) {
   const { posts, filter, setFilter } = model
   const visiblePosts = selectDiscussions(posts, communities, search, filter, communityId)
+  
   return <>
     <div className="discussion-filters" aria-label="Filter discussions">
       {['All Discussions', 'Study Question', 'General Discussion', 'Resource Sharing'].map(value => (
@@ -32,6 +33,8 @@ export function DiscussionFeed({ model, communities, search, communityId, curren
         community={communities.find(community => community.id === post.communityId)}
         open={() => openPost(post.id)}
         openCommunity={() => openCommunity(post.communityId)}
+        onVote={model.votePost}     // <-- Passed down
+        onDelete={model.deletePost} // <-- Passed down
       />)}
       {!visiblePosts.length && <p className="empty-state">No discussions here yet. Try another filter or start a post.</p>}
     </div>

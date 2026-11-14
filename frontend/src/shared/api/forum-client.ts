@@ -18,6 +18,8 @@ export type ForumCommentRecord = {
   is_removed: boolean
   created_at: string
   updated_at: string
+  upvotes: number
+  downvotes: number
 }
 export type ForumPostRecord = {
   id: string
@@ -34,6 +36,8 @@ export type ForumPostRecord = {
   replies: ForumCommentRecord[]
   created_at: string
   updated_at: string
+  upvotes: number
+  downvotes: number
 }
 export type NewForumPost = Pick<ForumPostRecord, 'title' | 'content' | 'category' | 'course' | 'tags'>
 
@@ -77,7 +81,8 @@ function isForumComment(value: unknown): value is ForumCommentRecord {
     uuidPattern.test(item.forum) && typeof item.owner_username === 'string' && typeof item.content === 'string' &&
     (item.parent === undefined || item.parent === null || (typeof item.parent === 'string' && uuidPattern.test(item.parent))) &&
     typeof item.is_removed === 'boolean' && typeof item.created_at === 'string' && Number.isFinite(Date.parse(item.created_at)) &&
-    typeof item.updated_at === 'string' && Number.isFinite(Date.parse(item.updated_at))
+    typeof item.updated_at === 'string' && Number.isFinite(Date.parse(item.updated_at)) &&
+    typeof item.upvotes === 'number' && typeof item.downvotes === 'number'
 }
 
 function isForumPost(value: unknown): value is ForumPostRecord {
@@ -90,7 +95,8 @@ function isForumPost(value: unknown): value is ForumPostRecord {
     (typeof item.group_name === 'string' || item.group_name === null) && typeof item.is_removed === 'boolean' &&
     typeof item.comment_count === 'number' && Number.isInteger(item.comment_count) && Array.isArray(item.replies) &&
     item.replies.every(isForumComment) && typeof item.created_at === 'string' && Number.isFinite(Date.parse(item.created_at)) &&
-    typeof item.updated_at === 'string' && Number.isFinite(Date.parse(item.updated_at))
+    typeof item.updated_at === 'string' && Number.isFinite(Date.parse(item.updated_at)) &&
+    typeof item.upvotes === 'number' && typeof item.downvotes === 'number'
 }
 
 async function requestForumApi<T>(path: string, validate: (value: unknown) => value is T, method = 'GET', body?: unknown): Promise<T> {
@@ -106,6 +112,7 @@ async function requestForumApi<T>(path: string, validate: (value: unknown) => va
           'Content-Type': 'application/json',
           ...(csrf ? { 'X-CSRFToken': csrf } : {}),
         }),
+        ...(method !== 'GET' && body === undefined && csrf ? { 'X-CSRFToken': csrf } : {}), // Ensure CSRF on DELETE
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
@@ -124,6 +131,11 @@ async function requestForumApi<T>(path: string, validate: (value: unknown) => va
       ? errorBody.detail : `The forum request failed (${response.status}).`
     throw new Error(detail)
   }
+  
+  if (response.status === 204) {
+    return undefined as T
+  }
+
   const result: unknown = await response.json().catch(() => null)
   if (!validate(result)) throw new Error('The server returned an unexpected forum response. Refresh and try again.')
   return result
@@ -149,6 +161,34 @@ export function createForumComment(postId: string, content: string, parentId?: s
   const validate = (value: unknown): value is ForumCommentRecord =>
     isForumComment(value) && (!parentId || value.parent === parentId)
   return requestForumApi(`/forums/posts/${encodeURIComponent(postId)}/comments/`, validate, 'POST', body)
+}
+
+// --- NEW ACTIONS ---
+
+export function deleteForumPost(postId: string) {
+  return requestForumApi(`/forums/posts/${encodeURIComponent(postId)}/`, (val): val is void => val === undefined, 'DELETE')
+}
+
+export function deleteForumComment(commentId: string) {
+  return requestForumApi(`/forums/comments/${encodeURIComponent(commentId)}/`, (val): val is void => val === undefined, 'DELETE')
+}
+
+export function voteForumPost(postId: string, type: 'upvote' | 'downvote') {
+  const validate = (value: unknown): value is { upvotes: number; downvotes: number } => {
+    if (typeof value !== 'object' || value === null) return false
+    const item = value as Record<string, unknown>
+    return typeof item.upvotes === 'number' && typeof item.downvotes === 'number'
+  }
+  return requestForumApi(`/forums/posts/${encodeURIComponent(postId)}/vote/`, validate, 'POST', { type })
+}
+
+export function voteForumComment(commentId: string, type: 'upvote' | 'downvote') {
+  const validate = (value: unknown): value is { upvotes: number; downvotes: number } => {
+    if (typeof value !== 'object' || value === null) return false
+    const item = value as Record<string, unknown>
+    return typeof item.upvotes === 'number' && typeof item.downvotes === 'number'
+  }
+  return requestForumApi(`/forums/comments/${encodeURIComponent(commentId)}/vote/`, validate, 'POST', { type })
 }
 
 export async function submitReport(target: ReportTarget, reason: string): Promise<Report> {

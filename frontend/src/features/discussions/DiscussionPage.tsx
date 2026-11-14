@@ -15,9 +15,15 @@ export function DiscussionPage({ post, community, model, openCommunity, currentU
   useEffect(() => { void model.loadComments(post.id) }, [post.id])
 
   return <>
-    <DiscussionPost post={post} community={community} full currentUsername={currentUsername}
+    <DiscussionPost 
+      post={post} 
+      community={community} 
+      full 
+      currentUsername={currentUsername}
       open={() => document.getElementById('responses')?.scrollIntoView()}
       openCommunity={() => openCommunity(post.communityId)}
+      onVote={model.votePost}
+      onDelete={model.deletePost}
     />
     <div id="responses">
       <PostComments key={post.id} replies={post.replies}

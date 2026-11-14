@@ -4,16 +4,21 @@ import { CollaborationRoutes } from './CollaborationRoutes'
 
 const postId = '22222222-2222-4222-8222-222222222222'
 const commentId = '33333333-3333-4333-8333-333333333333'
+
 const post = {
   id: postId, title: 'How does routing work?', content: 'Please explain packet routing.',
   category: 'Study Question', course: 'CP317', tags: ['routing'], owner_username: 'alice',
   group: null, group_name: null, is_removed: false, comment_count: 0, replies: [],
   created_at: '2026-11-12T12:00:00Z', updated_at: '2026-11-12T12:00:00Z',
+  upvotes: 0, downvotes: 0
 }
+
 const comment = {
   id: commentId, forum: postId, owner_username: 'bob', content: 'Follow the next hop.', is_removed: false,
   created_at: '2026-11-12T12:01:00Z', updated_at: '2026-11-12T12:01:00Z',
+  upvotes: 0, downvotes: 0
 }
+
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
 beforeAll(() => { HTMLDialogElement.prototype.showModal = function () { this.open = true } })

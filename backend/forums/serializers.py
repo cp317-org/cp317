@@ -29,8 +29,15 @@ class CommentSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Comment
-        fields = ["id", "forum", "parent", "owner_username", "content", "is_removed", "created_at", "updated_at"]
-        read_only_fields = ["id", "forum", "is_removed", "created_at", "updated_at"]
+        fields = [
+            "id", "forum", "parent", "owner_username", "content", 
+            "upvotes", "downvotes",  # ADDED
+            "is_removed", "created_at", "updated_at"
+        ]
+        read_only_fields = [
+            "id", "forum", "upvotes", "downvotes",  # MADE READ-ONLY
+            "is_removed", "created_at", "updated_at"
+        ]
 
     def validate_parent(self, parent):
         if parent is None:
@@ -59,8 +66,17 @@ class ForumSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Forum
-        fields = ["id", "title", "content", "category", "course", "tags", "owner_username", "group", "group_name", "is_removed", "comment_count", "replies", "created_at", "updated_at"]
-        read_only_fields = ["id", "owner_username", "group", "group_name", "is_removed", "comment_count", "replies", "created_at", "updated_at"]
+        fields = [
+            "id", "title", "content", "category", "course", "tags", 
+            "owner_username", "group", "group_name", 
+            "upvotes", "downvotes",  # ADDED
+            "is_removed", "comment_count", "replies", "created_at", "updated_at"
+        ]
+        read_only_fields = [
+            "id", "owner_username", "group", "group_name", 
+            "upvotes", "downvotes",  # MADE READ-ONLY
+            "is_removed", "comment_count", "replies", "created_at", "updated_at"
+        ]
 
     def get_replies(self, obj):
         comments = getattr(obj, "visible_comments", None)

@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Group, GroupMembership, Forum, Comment, Report, UserFollowsUser
+from .models import Group, GroupMembership, Forum, Comment, Report, UserFollowsUser, Vote
 
 
 @admin.register(Group)
@@ -19,18 +19,18 @@ class GroupMembershipAdmin(admin.ModelAdmin):
 
 @admin.register(Forum)
 class ForumAdmin(admin.ModelAdmin):
-    list_display = ["title", "owner", "group", "is_removed", "created_at"]
+    list_display = ["title", "owner", "group", "upvotes", "downvotes", "is_removed", "created_at"]
     list_filter = ["is_removed", "group"]
     search_fields = ["title", "content", "owner__username"]
-    readonly_fields = ["id", "created_at", "updated_at"]
+    readonly_fields = ["id", "upvotes", "downvotes", "created_at", "updated_at"]
 
 
 @admin.register(Comment)
 class CommentAdmin(admin.ModelAdmin):
-    list_display = ["forum", "owner", "is_removed", "created_at"]
+    list_display = ["forum", "owner", "upvotes", "downvotes", "is_removed", "created_at"]
     list_filter = ["is_removed"]
     search_fields = ["content", "owner__username", "forum__title"]
-    readonly_fields = ["id", "created_at", "updated_at"]
+    readonly_fields = ["id", "upvotes", "downvotes", "created_at", "updated_at"]
 
 
 @admin.register(Report)
@@ -47,3 +47,15 @@ class UserFollowsUserAdmin(admin.ModelAdmin):
     list_display = ["follower", "following", "created_at"]
     search_fields = ["follower__username", "following__username"]
     readonly_fields = ["id", "created_at"]
+
+
+@admin.register(Vote)
+class VoteAdmin(admin.ModelAdmin):
+    """Read-only view of the permanent vote ledger."""
+    list_display = ["user", "forum", "comment", "created_at"]
+    search_fields = ["user__username", "forum__title", "comment__content"]
+    readonly_fields = ["id", "user", "forum", "comment", "created_at"]
+
+    def has_add_permission(self, request):
+        # Votes should only be created via the API to enforce the logic
+        return False

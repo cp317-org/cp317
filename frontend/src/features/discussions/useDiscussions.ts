@@ -3,10 +3,18 @@ import { createForumComment, createForumPost, listForumComments, listForumPosts 
 import type { ForumCommentRecord, ForumPostRecord } from '../../shared/api/forum-client'
 import type { Post, PostInput, Reply } from './types'
 
+function csrfToken() {
+  const match = document.cookie.match(/(^|;\s*)csrftoken=([^;]*)/)
+  return match ? decodeURIComponent(match[2]) : ''
+}
+
 function mapReply(comment: ForumCommentRecord): Reply {
   return {
     id: comment.id, parentId: comment.parent ?? null, author: comment.owner_username, body: comment.content,
     date: comment.created_at, reportable: true,
+    // ADDED: Map the vote counts
+    upvotes: comment.upvotes || 0,
+    downvotes: comment.downvotes || 0,
   }
 }
 
@@ -15,6 +23,9 @@ function mapPost(record: ForumPostRecord): Post {
     id: record.id, author: record.owner_username, title: record.title, body: record.content,
     category: record.category, course: record.course, communityId: '', tags: record.tags,
     date: record.created_at, replies: record.replies.map(mapReply), reportable: true,
+    // ADDED: Map the vote counts
+    upvotes: record.upvotes || 0,
+    downvotes: record.downvotes || 0,
   }
 }
 
@@ -93,9 +104,49 @@ export function useDiscussions(active = true) {
     }
   }
 
+  // ADDED: Vote functionality
+  async function votePost(id: string, type: 'upvote' | 'downvote') {
+    try {
+      const res = await fetch(`/api/forums/posts/${id}/vote/`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': csrfToken(),
+        },
+        body: JSON.stringify({ type }),
+      })
+      if (res.ok) {
+        const data = await res.json()
+        updatePost(id, post => ({ ...post, upvotes: data.upvotes, downvotes: data.downvotes }))
+      }
+    } catch (err) {
+      console.error('Failed to vote', err)
+    }
+  }
+
+  // ADDED: Delete functionality
+  async function deletePost(id: string) {
+    try {
+      const res = await fetch(`/api/forums/posts/${id}/`, {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: {
+          'X-CSRFToken': csrfToken(),
+        },
+      })
+      if (res.ok) {
+        setPosts(current => current.filter(p => p.id !== id))
+      }
+    } catch (err) {
+      console.error('Failed to delete post', err)
+    }
+  }
+
   return {
     posts, filter, setFilter, loading, error, retry, createPost,
     respond, loadComments, commentsLoading, commentsError,
+    votePost, deletePost, // <-- ADDED to return object
   }
 }
 export type DiscussionsModel = ReturnType<typeof useDiscussions>
