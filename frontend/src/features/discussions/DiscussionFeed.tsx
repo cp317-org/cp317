@@ -35,8 +35,8 @@ export function DiscussionFeed({ model, communities, search, communityId, curren
         openCommunity={() => openCommunity(post.communityId)}
         onVote={model.votePost}
         onDelete={model.deletePost}
-        busy={Boolean(model.busyPostId)}
-        error={model.postActionError?.id === post.id ? model.postActionError.message : ''}
+        busy={Boolean(model.busyItemId)}
+        error={model.actionError?.id === post.id ? model.actionError.message : ''}
       />)}
       {!visiblePosts.length && <p className="empty-state">No discussions here yet. Try another filter or start a post.</p>}
     </div>

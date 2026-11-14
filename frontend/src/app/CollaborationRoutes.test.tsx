@@ -160,4 +160,65 @@ describe('shared discussion pages', () => {
     await screen.findByRole('button', { name: post.title })
     expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
   })
+
+  it('votes and deletes replies without losing the main draft, reporting, or surviving child replies', async () => {
+    const parent = { ...comment, parent: null, upvotes: 2, downvotes: 1, user_vote: -1 as number | null }
+    const child = { ...comment, id: '44444444-4444-4444-8444-444444444444', parent: comment.id, owner_username: 'carol', content: 'Child reply stays visible', can_delete: false }
+    let replies = [parent, child]
+    let finishVote!: (value: Response) => void
+    vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+      if (url.endsWith('/vote/')) return new Promise<Response>(resolve => { finishVote = resolve })
+      if (options.method === 'DELETE') { replies = [child]; return new Response(null, { status: 204 }) }
+      if (url.endsWith('/comments/')) return json(replies)
+      return json(url.endsWith('/posts/') ? [{ ...post, replies }] : [])
+    }))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<CollaborationRoutes section="discussions" username="moderator" />)
+    fireEvent.click(await screen.findByRole('button', { name: post.title }))
+    const downvote = await screen.findByRole('button', { name: 'Downvote response by bob' })
+    expect(downvote).toHaveAttribute('aria-pressed', 'true')
+    expect(downvote).toHaveTextContent('1')
+    expect(screen.getAllByRole('button', { name: 'Report comment' })).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: 'Delete response by carol' })).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Your response'), { target: { value: 'Keep my draft' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Upvote response by bob' }))
+    expect(downvote).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Delete response by bob' })).toBeDisabled()
+    replies = [{ ...parent, upvotes: 3, downvotes: 0, user_vote: 1 }, child]
+    await act(async () => finishVote(json({ upvotes: 3, downvotes: 0, user_vote: 1 })))
+    expect(screen.getByRole('button', { name: 'Upvote response by bob' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Upvote response by bob' })).toHaveTextContent('3')
+    fireEvent.click(screen.getByRole('button', { name: 'Delete response by bob' }))
+    await waitFor(() => expect(screen.queryByText(comment.content)).not.toBeInTheDocument())
+    expect(screen.getByText(child.content)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Report comment' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Your response')).toHaveValue('Keep my draft')
+  })
+
+  it('shows failed reply actions without changing the reply and lets the user retry', async () => {
+    let allowDelete = false
+    let deleted = false
+    vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+      if (url.endsWith('/vote/')) return json({ detail: 'Join this community before voting.' }, 403)
+      if (options.method === 'DELETE') {
+        if (!allowDelete) return json({ detail: 'Could not delete this response.' }, 503)
+        deleted = true
+        return new Response(null, { status: 204 })
+      }
+      if (url.endsWith('/comments/')) return json(deleted ? [] : [comment])
+      return json(url.endsWith('/posts/') ? [{ ...post, replies: deleted ? [] : [comment] }] : [])
+    }))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<CollaborationRoutes section="discussions" username="moderator" />)
+    fireEvent.click(await screen.findByRole('button', { name: post.title }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Upvote response by bob' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Join this community before voting.')
+    expect(screen.getByRole('button', { name: 'Upvote response by bob' })).toHaveTextContent('0')
+    fireEvent.click(screen.getByRole('button', { name: 'Delete response by bob' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not delete this response.')
+    expect(screen.getByText(comment.content)).toBeInTheDocument()
+    allowDelete = true
+    fireEvent.click(screen.getByRole('button', { name: 'Delete response by bob' }))
+    await waitFor(() => expect(screen.queryByText(comment.content)).not.toBeInTheDocument())
+  })
 })

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { createForumComment, createForumPost, deleteForumPost, listForumComments, listForumPosts, voteForumPost } from '../../shared/api/forum-client'
+import { createForumComment, createForumPost, deleteForumComment, deleteForumPost, listForumComments, listForumPosts, voteForumComment, voteForumPost } from '../../shared/api/forum-client'
 import type { ForumCommentRecord, ForumPostRecord } from '../../shared/api/forum-client'
 import type { Post, PostInput, Reply } from './types'
 
@@ -33,9 +33,9 @@ export function useDiscussions(active = true) {
   const [revision, setRevision] = useState(0)
   const [commentsLoading, setCommentsLoading] = useState(false)
   const [commentsError, setCommentsError] = useState('')
-  const [busyPostId, setBusyPostId] = useState('')
-  const [postActionError, setPostActionError] = useState<{ id: string; message: string } | null>(null)
-  const postActionPending = useRef(false)
+  const [busyItemId, setBusyItemId] = useState('')
+  const [actionError, setActionError] = useState<{ id: string; message: string } | null>(null)
+  const actionPending = useRef(false)
   const mutation = useRef(0)
   const postWrites = useRef(new Map<string, number>())
   const voteWrites = useRef(new Map<string, number>())
@@ -140,23 +140,23 @@ export function useDiscussions(active = true) {
     }
   }
 
-  async function runPostAction(id: string, action: () => Promise<void>) {
-    if (postActionPending.current) return
-    postActionPending.current = true
-    setBusyPostId(id)
-    setPostActionError(null)
+  async function runContentAction(id: string, action: () => Promise<void>) {
+    if (actionPending.current) return
+    actionPending.current = true
+    setBusyItemId(id)
+    setActionError(null)
     try {
       await action()
     } catch (reason) {
-      setPostActionError({ id, message: reason instanceof Error ? reason.message : 'Could not update this discussion.' })
+      setActionError({ id, message: reason instanceof Error ? reason.message : 'Could not update this discussion.' })
     } finally {
-      postActionPending.current = false
-      setBusyPostId('')
+      actionPending.current = false
+      setBusyItemId('')
     }
   }
 
   function votePost(id: string, type: 'upvote' | 'downvote') {
-    return runPostAction(id, async () => {
+    return runContentAction(id, async () => {
       const counts = await voteForumPost(id, type)
       voteWrites.current.set(id, ++mutation.current)
       updatePost(id, post => ({ ...post, upvotes: counts.upvotes, downvotes: counts.downvotes, userVote: counts.user_vote }))
@@ -164,9 +164,26 @@ export function useDiscussions(active = true) {
   }
 
   function deletePost(id: string) {
-    return runPostAction(id, async () => {
+    return runContentAction(id, async () => {
       await deleteForumPost(id)
       setPosts(current => current.filter(post => post.id !== id))
+      retry()
+    })
+  }
+
+  function voteComment(postId: string, commentId: string, type: 'upvote' | 'downvote') {
+    return runContentAction(commentId, async () => {
+      const counts = await voteForumComment(commentId, type)
+      updatePost(postId, post => ({ ...post, replies: post.replies.map(reply => reply.id === commentId
+        ? { ...reply, upvotes: counts.upvotes, downvotes: counts.downvotes, userVote: counts.user_vote } : reply) }))
+      retry()
+    })
+  }
+
+  function deleteComment(postId: string, commentId: string) {
+    return runContentAction(commentId, async () => {
+      await deleteForumComment(commentId)
+      updatePost(postId, post => ({ ...post, replies: post.replies.filter(reply => reply.id !== commentId) }))
       retry()
     })
   }
@@ -174,7 +191,7 @@ export function useDiscussions(active = true) {
   return {
     posts, filter, setFilter, loading, error, retry, createPost, refreshGroupAccess,
     respond, loadComments, commentsLoading, commentsError,
-    votePost, deletePost, busyPostId, postActionError,
+    votePost, deletePost, voteComment, deleteComment, busyItemId, actionError,
   }
 }
 export type DiscussionsModel = ReturnType<typeof useDiscussions>

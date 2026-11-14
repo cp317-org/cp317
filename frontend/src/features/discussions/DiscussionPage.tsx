@@ -26,14 +26,17 @@ export function DiscussionPage({ post, community, model, openCommunity, currentU
       openCommunity={() => openCommunity(post.communityId)}
       onVote={model.votePost}
       onDelete={model.deletePost}
-      busy={Boolean(model.busyPostId)}
-      error={model.postActionError?.id === post.id ? model.postActionError.message : ''}
+      busy={Boolean(model.busyItemId)}
+      error={model.actionError?.id === post.id ? model.actionError.message : ''}
     />
     <SharedResources key={post.id} forum={post.id} canUpload={!post.communityId || community?.can_post === true} username={currentUsername} refreshVersion={refreshVersion} />
     <div id="responses">
       <PostComments canRespond={!post.communityId || community?.can_post === true} key={post.id} replies={post.replies}
         respond={(parentId, body) => model.respond(post.id, body, parentId)}
         loading={model.commentsLoading} error={model.commentsError} retry={() => void model.loadComments(post.id)}
+        currentUsername={currentUsername} busy={Boolean(model.busyItemId)} actionError={model.actionError}
+        onVoteComment={(id, type) => { void model.voteComment(post.id, id, type) }}
+        onDeleteComment={id => { void model.deleteComment(post.id, id) }}
       />
     </div>
   </>
