@@ -1,6 +1,6 @@
 # Production deployment and Gemini runbook
 
-Sprint 2 runbook updated November 13, 2026. No Sprint 2 cloud deployment was performed during this review. The following deployment inventory and live evidence were recorded November 1, 2026 in Toronto (November 2 UTC), and must be rechecked before release. The earlier core application was live: signed-in note/quiz storage and authentication checks passed through Amplify, including after a full server reboot. Backup restoration and a compatible application release switch also passed. Gemini activation is explicitly deferred until the teammate supplies its key and model.
+Sprint 2 runbook updated November 13, 2026. Production storage and the managed application secret have been provisioned; the application observed during this preparation remained on the earlier `e4776b7` release. Sprint 2 backend/frontend deployment and hosted acceptance are still pending. Historical core-app acceptance below was recorded November 1, 2026 in Toronto (November 2 UTC) and must not be reused as evidence for this release. Gemini acceptance is blocked until a usable provider key and model are configured. Track current results in the [Sprint 2 acceptance record](sprint-2-acceptance.md).
 
 ## Deployment inventory
 
@@ -15,9 +15,13 @@ Sprint 2 runbook updated November 13, 2026. No Sprint 2 cloud deployment was per
 | Amplify production branch | Inspect the branch whose display name is `production` in Amplify before releasing; its existing Git mapping is unchanged by this review. |
 | Frontend URL | [Production Studyspace](https://production.d3j5now5dnu5kv.amplifyapp.com) |
 | Initial maintenance release | `678c1f1`; the same application code was verified in Amplify build `2` |
+| Pre-upgrade application observed during Sprint 2 preparation | `e4776b7`; record the final backend and frontend commits after deployment |
+| Production study-resource bucket | `cp317-study-resources-product-studyresourcesbucket-taa9ziklrduo`, created by `cp317-study-resources-production` in `us-east-2` |
+| Managed application secret | Secrets Manager `cp317/production/application`; existing Django/database values preserved, new encryption key initialized only after checking there were no stored user keys |
+| Backend storage identity | [IoT certificate/process credentials](workload-identity.md); provisioning and live issuance verification remain release gates |
 | Server releases | `/srv/cp317/releases/<shortsha>`; never edit an existing release directory |
 | Active release pointer | Resolve `/srv/cp317/current` with `readlink -f /srv/cp317/current`; the target directory name is the active image tag |
-| Server command wrapper | `/usr/local/bin/cp317`; resolves the active release and sets its image tag |
+| Server command wrapper | `/usr/local/bin/cp317`; updated version resolves the release/image and discovers standard key/identity paths when present |
 | Runtime secrets | `/etc/cp317/production.env`, mode `0600`, outside Git; optional stable key file at `/etc/cp317/secrets/local_kek` |
 | Database backups | `/var/backups/cp317`, directory mode `0700`, dump files mode `0600` |
 | Scheduled database dumps | Daily at `03:15 UTC`; 14-day retention |
@@ -41,6 +45,8 @@ Browser → Amplify React frontend
 [`infra/Caddyfile`](../infra/Caddyfile) accepts forwarded client addresses only from configured AWS `CLOUDFRONT_ORIGIN_FACING` ranges, then replaces the upstream forwarding headers. Keep `CLOUDFRONT_TRUSTED_PROXIES` current from [AWS's published IP ranges](https://ip-ranges.amazonaws.com/ip-ranges.json); the loopback value in the example environment file is a placeholder. Never replace the trusted ranges with all internet addresses. Gunicorn must remain unreachable from public ports.
 
 `compose.yaml` and `npm run dev` remain local-development tools. Production uses the separate Compose file and [`scripts/production.sh`](../scripts/production.sh).
+
+[`compose.aws.yaml`](../compose.aws.yaml) adds the backend's read-only certificate identity and renewable SDK credential process. The service role receives only the scoped storage policy. The deployment operator retrieves application secrets from Secrets Manager; the backend role has no secret-read permission. Follow [workload identity setup and recovery](workload-identity.md) before enabling this overlay.
 
 ## Amplify configuration
 
@@ -73,9 +79,9 @@ This rewrite is configured for the Amplify app, so the `develop` frontend also u
 
 Use [`infra/production.env.example`](../infra/production.env.example) as the list of required values, not as usable credentials. The server file needs a unique Django secret, unique database password, backend hostname, exact allowed hosts, the frontend's HTTPS CSRF origin, and current CloudFront origin ranges. Keep Gemini's two values empty until supplied. The Compose file selects `config.production` and private database host `db` automatically.
 
-Use `sudoedit /etc/cp317/production.env` on the server when changing secrets. Do not print the complete file, source it into shell command history, commit it, or copy local-development credentials into production. SSH access belongs to authorized team members; keep their private SSH keys on their own computers.
+Preserve the existing Django/database secrets and use Secrets Manager as their source of truth. Retrieve managed values through the authorized deployment operator and inject their protected server copies; use `sudoedit /etc/cp317/production.env` for other private settings. Do not print the complete file, source it into shell command history, commit it, or copy local-development credentials into production. SSH access belongs to authorized team members; keep their private SSH keys on their own computers.
 
-The production commands below use the [runtime key-file setup](aws-handoff.md#production-key-delivery). Pass `CP317_KEK_FILE=/etc/cp317/secrets/local_kek` every time so the script retains the secret overlay when it recreates the backend. The installed wrapper does not remember this path. For a deliberately environment-only deployment, omit that variable (and the `compose.secrets.yaml` flag in raw diagnostic commands), retain the matching `LOCAL_KEK_B64` in the private environment file, and leave `LOCAL_KEK_B64_FILE` blank. Keep the exact existing key; changing its delivery method is not key rotation.
+The production commands below use [runtime key-file delivery](aws-handoff.md#production-key-delivery) and the [certificate workload identity](workload-identity.md). Pass `CP317_KEK_FILE=/etc/cp317/secrets/local_kek` and `CP317_AWS_IDENTITY_DIR=/etc/cp317/aws` on release-directory commands so both overlays are retained. The updated `infra/cp317` wrapper discovers these standard paths when they exist; install it from the reviewed release before relying on that behavior. For deliberate environment-only key delivery, omit `CP317_KEK_FILE` and `compose.secrets.yaml`, retain the matching inline key and leave `LOCAL_KEK_B64_FILE` blank. Keep the AWS identity overlay whenever `AWS_CREDENTIAL_MODE=iot`. Changing delivery method is not encryption-key rotation.
 
 ## Release an update
 
@@ -104,7 +110,8 @@ GitHub CI validates the frontend, backend, and local Compose stack. It does not 
      sudo tar -xzf "/tmp/cp317-${release}.tar.gz" -C "/srv/cp317/releases/$release"
      cd "/srv/cp317/releases/$release"
      sudo env CP317_RELEASE="$release" CP317_ENV_FILE=/etc/cp317/production.env \
-       CP317_KEK_FILE=/etc/cp317/secrets/local_kek ./scripts/production.sh deploy
+       CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws \
+       ./scripts/production.sh deploy
    )
    ```
 
@@ -118,10 +125,10 @@ GitHub CI validates the frontend, backend, and local Compose stack. It does not 
 
 5. Publish the same reviewed commit to the production Git branch through the team's reviewed release process, without force-pushing. Wait for its Amplify job to succeed, check the deployed commit, and complete the signed-in checks below. Do not treat a successful static build as a working full application.
 
-The installed `/usr/local/bin/cp317` wrapper, tracked as [`infra/cp317`](../infra/cp317), resolves `/srv/cp317/current`, sets `CP317_RELEASE` to its directory name, and runs that release's script. For routine server commands:
+After installing this release's [`infra/cp317`](../infra/cp317) as `/usr/local/bin/cp317`, the wrapper resolves `/srv/cp317/current`, sets `CP317_RELEASE` to its directory name, discovers the standard key/identity paths when present, and runs that release's script. Explicit paths remain supported for routine server commands:
 
 ```sh
-sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek cp317 status
+sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws cp317 status
 ```
 
 Use the release-directory command in step 3 for a **new** deployment; the wrapper still points to the previous release until step 4. For backend logs:
@@ -130,8 +137,9 @@ Use the release-directory command in step 3 for a **new** deployment; the wrappe
 cd /srv/cp317/current
 release=$(basename "$(pwd -P)")
 sudo env CP317_RELEASE="$release" CP317_ENV_FILE=/etc/cp317/production.env \
-  CP317_KEK_FILE=/etc/cp317/secrets/local_kek \
-  docker compose --env-file /etc/cp317/production.env -f compose.production.yaml -f compose.secrets.yaml \
+  CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws \
+  docker compose --env-file /etc/cp317/production.env \
+  -f compose.production.yaml -f compose.secrets.yaml -f compose.aws.yaml \
   logs --tail 100 backend
 ```
 
@@ -145,8 +153,9 @@ Startup does not create a default admin. An authorized operator can create one i
 cd /srv/cp317/current
 release=$(basename "$(pwd -P)")
 sudo env CP317_RELEASE="$release" CP317_ENV_FILE=/etc/cp317/production.env \
-  CP317_KEK_FILE=/etc/cp317/secrets/local_kek \
-  docker compose --env-file /etc/cp317/production.env -f compose.production.yaml -f compose.secrets.yaml \
+  CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws \
+  docker compose --env-file /etc/cp317/production.env \
+  -f compose.production.yaml -f compose.secrets.yaml -f compose.aws.yaml \
   exec backend python manage.py createsuperuser
 ```
 
@@ -164,7 +173,7 @@ Record each result, its timestamp, and the frontend/backend commits:
 
 ### Deployment evidence
 
-Initial acceptance passed on `d2f01a1`, followed by the initial maintenance release `678c1f1`. The deployment operator confirmed:
+This is historical core-release evidence from November 1, 2026 (Toronto), not Sprint 2 acceptance. Initial acceptance passed on `d2f01a1`, followed by maintenance release `678c1f1`. The deployment operator confirmed:
 
 | Check | Result |
 | --- | --- |
@@ -191,14 +200,14 @@ Real AI calls were disabled during API acceptance (`AI=0`); saved-quiz verificat
 On the server:
 
 ```sh
-sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek cp317 backup
+sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws cp317 backup
 ```
 
 The command prints only the resulting custom-format dump path. To verify a dump created by this deployment, copy that path into the following command:
 
 ```sh
 backup_file=/var/backups/cp317/COPY-THE-BACKUP-FILENAME.dump
-sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek cp317 restore-check "$backup_file"
+sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws cp317 restore-check "$backup_file"
 ```
 
 `restore-check` restores into a distinct `cp317_restorecheck_...` database, compares every public table's restored content and sequence values against the dump's own snapshot, then removes the scratch database. It never replaces the production database. The Sprint 2 implementation fingerprints row content independently of row order, so equal row counts cannot conceal changed values. Local tests cover added tables, multiline notes, concurrent source changes after backup, file permissions, failed restores, and scratch cleanup. The older live server count-only restore-check passed with `3` users, `1` note, and `1` quiz, and removed its scratch database.
@@ -227,10 +236,11 @@ Before deployment, record the previous release directory, image tag, and databas
 previous_release=REVIEWED_PREVIOUS_SHORT_SHA
 cd "/srv/cp317/releases/$previous_release"
 sudo env CP317_RELEASE="$previous_release" CP317_ENV_FILE=/etc/cp317/production.env \
-  CP317_KEK_FILE=/etc/cp317/secrets/local_kek ./scripts/production.sh restart-backend
+  CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws \
+  ./scripts/production.sh restart-backend
 ```
 
-The database must already be running. This command checks configuration and stored-key decryption before recreation; it does not migrate or restore the database. If the previous release predates this command or cannot read the current key source/schema, stop for a reviewed recovery plan instead of bypassing the checks with raw Compose. Check health and sign-in before moving `/srv/cp317/current` back. Coordinate the frontend rollback to a compatible successful build or reviewed revert. The initial `678c1f1` → `d2f01a1` → `678c1f1` server switch was tested with persisted note/quiz verification; both releases used the same application code and compatible schema.
+The database must already be running. This command checks configuration and stored-key decryption before recreation; it does not migrate or restore the database. The rollback candidate must support the current schema, key delivery and certificate credential overlay. If it predates those capabilities, stop for a reviewed recovery plan instead of dropping an overlay or bypassing checks with raw Compose. Check health and sign-in before moving `/srv/cp317/current` back. Coordinate the frontend rollback to a compatible successful build or reviewed revert. The initial `678c1f1` → `d2f01a1` → `678c1f1` server switch was tested with persisted note/quiz verification; both releases used the same application code and compatible schema.
 
 Changing an image does not reverse a database migration. If compatibility is uncertain, stop and prepare a recovery plan using the backup and migration history; do not improvise a production restore or erase the volume. A restoration may discard writes made after its backup. Automatic rollback is not implemented.
 
@@ -245,16 +255,17 @@ GEMINI_MODEL=<model ID available to that key>
 
 Choose a model available to the key in [Google's model list](https://ai.google.dev/gemini-api/docs/models) or AI Studio. A key alone is insufficient. Keep both settings server-side; never put the key in `VITE_*`, frontend source, Amplify build variables, commits, or issue comments. Follow [Google's API-key guidance](https://ai.google.dev/gemini-api/docs/api-key) and set provider quotas appropriate to the project.
 
-For production, edit `/etc/cp317/production.env` privately, retain mode `0600`, and use the current release's guarded backend restart. Keep the database running and use the same stable key source:
+For production, store any deliberately enabled server fallback in the managed application secret, inject it privately into `/etc/cp317/production.env`, configure the model, retain mode `0600`, and use the current release's guarded backend restart. Keep the database running and use the same stable key and workload identity sources:
 
 ```sh
 cd /srv/cp317/current
 release=$(basename "$(pwd -P)")
 sudo env CP317_RELEASE="$release" CP317_ENV_FILE=/etc/cp317/production.env \
-  CP317_KEK_FILE=/etc/cp317/secrets/local_kek ./scripts/production.sh restart-backend --require-ai
+  CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws \
+  ./scripts/production.sh restart-backend --require-ai
 ```
 
-The command builds the candidate image, checks configuration (including the model), and verifies stored-key decryption before recreating only the backend with the same Compose overlay. Failed checks leave the existing backend running. It does not prove provider access or automatically roll back a later startup failure. Use `restart-backend` without `--require-ai` for configuration changes when AI remains intentionally disabled. Do not use raw `docker compose up` for production backend recreation.
+The command builds the candidate image, checks configuration (including the model), and verifies stored-key decryption before recreating only the backend with both Compose overlays. Failed checks leave the existing backend running. It does not prove provider access or automatically roll back a later startup failure. Use `restart-backend` without `--require-ai` for configuration changes when AI remains intentionally disabled. Do not use raw `docker compose up` for production backend recreation.
 
 No frontend rebuild is needed for these backend-only values. For local development, edit the ignored repository-root `.env` beside `compose.yaml`, stop the running development command with `Ctrl+C`, then restart `npm run dev` so the local Docker/project checks still run.
 
@@ -265,9 +276,9 @@ Verify with a short, non-sensitive note: sign in, request an explanation and fol
 
 Review the local application and [code/test evidence](sprint-2-readiness.md) before publishing this change. Use the [AWS release handoff](aws-handoff.md) for the private S3 template, one-command local checks, offline preflight and packaged release. Keep the existing live branch mapping unchanged until a coordinated release; renaming a local branch does not update hosting. The shared production API used by `develop` is not safe staging for migration experiments.
 
-1. Confirm the selected Region in **AWS Settings → View all projects → Overview → Additional Info → Region**. Local profile `cp317` is configured for `us-east-2`. Refresh the expired CLI session, check the paid/free plan with `aws freetier get-account-plan-state`, and check spend status in **AWS Settings → Billing**. No AWS resource was created in this review.
-2. Provision or identify a private S3 bucket in `us-east-2`: enable Block Public Access, bucket-owner-enforced ownership, default encryption, versioning, and an [incomplete-multipart cleanup lifecycle](https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpu-abort-incomplete-mpu-lifecycle-config.html). Give only the backend service scoped access to `resources/*` for object put/get/delete and multipart cleanup. Keep credentials server-side through the SDK credential chain; never use public ACLs or browser credentials. Choose the service credential mechanism with the operator before deployment.
-3. Set `RESOURCE_STORAGE_BACKEND=s3`, `S3_BUCKET_NAME`, and `AWS_REGION=us-east-2` in the private server environment. A missing bucket causes safe upload errors, not a silent fallback to ephemeral production disk. Test upload/download for both Markdown and PDF, outsider denial, and denied/missing-object responses against the actual bucket. The current S3 tests use mocked SDK responses.
+1. Confirm the selected Region in **AWS Settings → View all projects → Overview → Additional Info → Region**. Profile `cp317` uses `us-east-2`; live project checks confirmed a paid, active plan. Recheck access and current spend/limits in **AWS Settings → Billing** for future releases.
+2. Preserve the provisioned production bucket in the inventory above. Verify Block Public Access, bucket-owner-enforced ownership, encryption, versioning and [incomplete-multipart cleanup](https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpu-abort-incomplete-mpu-lifecycle-config.html). Complete the [certificate workload identity](workload-identity.md) and verify temporary credential issuance with only `resources/*` object permissions. The managed application secret exists; verify private operator delivery separately. Never use public ACLs, browser credentials or a human administrator session as the backend identity.
+3. Set `RESOURCE_STORAGE_BACKEND=s3`, the stack's `S3_BUCKET_NAME`, `AWS_REGION=us-east-2` and the documented IoT credential settings in the private server environment. Retain `CP317_AWS_IDENTITY_DIR` on production commands. A missing bucket causes safe upload errors, not a silent fallback to ephemeral production disk. Test upload/download for both Markdown and PDF, outsider denial, and denied/missing-object responses against the actual bucket. Unit S3 tests use mocked SDK responses; stack creation does not replace live application checks.
 4. Back up the existing database before migrations. Migration `core/0002` fails explicitly if existing usernames collide case-insensitively; `forums/0005` fails if legacy reports have invalid targets. Review and resolve any conflicts with the team instead of discarding data. These migrations preserve valid existing content and group memberships.
 5. Deploy the reviewed backend and compatible frontend commits together using the release procedure above. Require CI, secure-cookie/CSRF checks through Amplify, two-user isolation, private-group/file checks, moderator removal, and persistence after restart. Capture commit IDs and timestamped evidence. Production middleware tests use synthetic forwarded HTTPS and do not replace real browser/TLS acceptance.
 6. Configure Gemini privately and verify a real explanation, failed request, generated quiz, save/reopen, response times, and content quality. Automated timeout/output tests are deterministic simulations; they do not prove provider availability or quality.

@@ -9,6 +9,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 from core.auth_crypto import KeyStorageError, validate_local_kek
+from config.aws_credentials import CredentialProcessError, validate_configuration
 
 
 def placeholder(value):
@@ -79,6 +80,27 @@ class Command(BaseCommand):
         if (not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", bucket) or ".." in bucket
                 or re.fullmatch(r"[0-9.]+", bucket) or placeholder(bucket)):
             problems.append("Set S3_BUCKET_NAME to the private study-resource bucket.")
+        credential_mode = os.environ.get("AWS_CREDENTIAL_MODE", "")
+        if credential_mode and credential_mode != "iot":
+            problems.append("AWS_CREDENTIAL_MODE must be iot or unset for an independently managed credential source.")
+        if credential_mode == "iot":
+            conflicting = (
+                "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_SECURITY_TOKEN",
+                "AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_ROLE_ARN", "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+                "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+            )
+            if (os.environ.get("AWS_PROFILE") != "cp317-production"
+                    or os.environ.get("AWS_DEFAULT_PROFILE") != "cp317-production"
+                    or os.environ.get("AWS_CONFIG_FILE") != "/run/cp317-aws.config"
+                    or os.environ.get("AWS_SHARED_CREDENTIALS_FILE") != "/dev/null"
+                    or os.environ.get("AWS_EC2_METADATA_DISABLED") != "true"
+                    or not os.path.isfile("/run/cp317-aws.config")
+                    or any(os.environ.get(name) for name in conflicting)):
+                problems.append("Use the backend workload identity overlay without conflicting AWS credentials.")
+            try:
+                validate_configuration()
+            except CredentialProcessError:
+                problems.append("Configure a valid workload endpoint, role alias, certificate and private key using CP317_AWS_IDENTITY_DIR.")
         configured = bool(settings.GEMINI_MODEL)
         if (settings.GEMINI_API_KEY or options["require_ai"]) and not configured:
             problems.append("Set GEMINI_MODEL before AI acceptance; users supply saved keys or GEMINI_API_KEY supplies the explicit server fallback.")

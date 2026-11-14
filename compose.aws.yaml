@@ -1,0 +1,31 @@
+# Renewable, certificate-authenticated credentials are available only to backend.
+services:
+  backend:
+    environment:
+      AWS_CREDENTIAL_MODE: iot
+      AWS_PROFILE: cp317-production
+      AWS_DEFAULT_PROFILE: cp317-production
+      AWS_CONFIG_FILE: /run/cp317-aws.config
+      AWS_SHARED_CREDENTIALS_FILE: /dev/null
+      AWS_EC2_METADATA_DISABLED: "true"
+      AWS_ACCESS_KEY_ID: ""
+      AWS_SECRET_ACCESS_KEY: ""
+      AWS_SESSION_TOKEN: ""
+      AWS_SECURITY_TOKEN: ""
+      AWS_WEB_IDENTITY_TOKEN_FILE: ""
+      AWS_ROLE_ARN: ""
+      AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: ""
+      AWS_CONTAINER_CREDENTIALS_FULL_URI: ""
+    volumes:
+      - type: bind
+        source: ./infra/aws.config
+        target: /run/cp317-aws.config
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${CP317_AWS_IDENTITY_DIR:?Set the private workload certificate directory}
+        target: /run/cp317-aws
+        read_only: true
+        bind:
+          create_host_path: false
