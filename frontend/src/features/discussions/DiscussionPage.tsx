@@ -26,9 +26,17 @@ export function DiscussionPage({ post, community, model, openCommunity, currentU
       onDelete={model.deletePost}
     />
     <div id="responses">
-      <PostComments key={post.id} replies={post.replies}
+      <PostComments 
+        key={post.id} 
+        postId={post.id}
+        replies={post.replies}
         respond={(parentId, body) => model.respond(post.id, body, parentId)}
-        loading={model.commentsLoading} error={model.commentsError} retry={() => void model.loadComments(post.id)}
+        loading={model.commentsLoading} 
+        error={model.commentsError} 
+        retry={() => void model.loadComments(post.id)}
+        currentUsername={currentUsername}
+        onVoteComment={(commentId, type) => model.voteComment(post.id, commentId, type)}
+        onDeleteComment={(commentId) => model.deleteComment(post.id, commentId)}
       />
     </div>
   </>
