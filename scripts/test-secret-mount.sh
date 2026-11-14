@@ -25,6 +25,16 @@ cleanup() {
     if [[ $compose_started == true ]]; then
         "${compose[@]}" down --volumes >/dev/null 2>&1 || status=1
     fi
+    # CI may run as UID 1001; return ownership only after UID 1000 mount checks.
+    docker run --rm --pull never --name "$project-fixtures" --network none --user 0 --entrypoint python \
+        -v "$test_dir:/fixtures" "$CP317_TEST_IMAGE" -c '
+import os
+from pathlib import Path
+identity = Path("/fixtures/workload-identity")
+if identity.is_dir() and not identity.is_symlink():
+    owner = Path("/fixtures").stat()
+    os.chown(identity, owner.st_uid, owner.st_gid, follow_symlinks=False)
+' >/dev/null || status=1
     rm -rf -- "$test_dir"
     exit "$status"
 }
