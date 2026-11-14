@@ -30,6 +30,9 @@ export function PostComments({
   const [inlineReplyBody, setInlineReplyBody] = useState('')
   const [submittingInline, setSubmittingInline] = useState(false)
 
+  // Use postId to create a unique ID for the textarea
+  const mainTextareaId = `reply-body-${postId}`
+
   const handleInlineReply = async (parentId: string) => {
     if (!inlineReplyBody.trim()) return
     setSubmittingInline(true)
@@ -44,9 +47,7 @@ export function PostComments({
     }
   }
 
-  // Recursive function to render the tree
   const renderReplies = (parentId: string | null = null, depth = 0) => {
-    // Find all comments that belong to this specific parent
     const children = replies.filter(r => r.parentId === parentId)
     
     return children.map(reply => {
@@ -111,7 +112,6 @@ export function PostComments({
             )}
           </div>
 
-          {/* Inline Reply Box */}
           {isReplying && (
             <div style={{ marginTop: '1rem', padding: '1rem', backgroundColor: '#f9f9f9', borderRadius: '4px' }}>
               <textarea
@@ -133,7 +133,6 @@ export function PostComments({
             </div>
           )}
 
-          {/* Recursively render children replies */}
           {renderReplies(reply.id, depth + 1)}
         </div>
       )
@@ -157,11 +156,9 @@ export function PostComments({
       )}
 
       <div className="comments-list" style={{ marginBottom: '2rem' }}>
-        {/* Start the recursive render with root comments (parentId = null) */}
         {renderReplies(null, 0)}
       </div>
 
-      {/* Main Reply Form */}
       <form 
         className="comment-form" 
         style={{ marginTop: '2rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}
@@ -172,11 +169,11 @@ export function PostComments({
           setReplyBody('')
         }}
       >
-        <label htmlFor="reply-body" style={{ fontWeight: 'bold' }}>
+        <label htmlFor={mainTextareaId} style={{ fontWeight: 'bold' }}>
           Your response
         </label>
         <textarea
-          id="reply-body"
+          id={mainTextareaId}
           value={replyBody}
           onChange={(e) => setReplyBody(e.target.value)}
           rows={4}
