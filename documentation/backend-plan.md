@@ -1,5 +1,7 @@
 # CP317 backend structure and implementation
 
+**Historical scope — November 13, 2026:** the implementation snapshot and checklist statuses below precede the later AWS deployment of `f5d886c`. Historical findings and counts are preserved. Use the [current Sprint 2 acceptance record](sprint-2-acceptance.md) for deployed behavior, hosted evidence and remaining acceptance work.
+
 The Django, Django REST Framework (DRF), and PostgreSQL backend supports owned Markdown notes, Gemini study tools, saved practice quizzes, groups, discussions, shared resources, and moderation. This document describes the current implementation and preserves the dated Sprint 1 evidence below.
 
 The core notes/AI/quiz implementation was recorded on October 29, 2026 with the frontend in [PR #3](https://github.com/cp317-org/cp317/pull/3). The Sprint 2 changes below are local implementation work as of November 13, 2026. Use the [frontend API contract](frontend-api.md) for exact payloads and the [Sprint 1 plan](sprint-1.md) for historical traceability. Code and automated tests do not change the workbook status or establish team acceptance, live storage readiness, or real Gemini quality.

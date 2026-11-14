@@ -87,7 +87,7 @@
   .app-header > .header-actions { margin-left: auto; }
 }
 @media(max-width: 650px) {
-  .workspace-nav { width: 100%; padding: var(--space-1); gap: 2px; }
+  .workspace-nav { width: 100%; padding: var(--space-1); gap: 2px; flex-wrap: wrap; }
   .workspace-nav .button { flex: 1; font-size: var(--font-small); padding: 9px 8px; gap: 6px; }
   .workspace-nav .button .ui-icon { display: none; }
   .community-hub { padding: 20px 16px 40px; }

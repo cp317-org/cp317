@@ -5,3 +5,7 @@ __pycache__
 .env.*
 staticfiles
 media
+*.pem
+*.key
+*.p12
+*.pfx

@@ -1,5 +1,5 @@
 import { Button } from '../shared/components/Button'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Mode } from '../shared/api/study-client'
 import { Brand } from '../shared/components/Brand'
 import { Navigation } from '../shared/components/Navigation'
@@ -11,6 +11,11 @@ import { ApiKeysForum } from '../shared/api/apiKeys'
 
 export function ApplicationShell({ mode, onModeChange, username, onSignOut }: { mode: Mode; onModeChange: (mode: Mode) => void; username?: string; onSignOut?: () => Promise<void> }) {
   const [section, setSection] = useState<Section>(mode === 'api' && window.location.pathname === '/keys' ? 'keys' : 'workspace')
+  const previousSection = useRef(section)
+  useEffect(() => {
+    if (previousSection.current !== section) document.getElementById('main')?.focus()
+    previousSection.current = section
+  }, [section])
   const collaborationActive = section === 'discussions' || section === 'communities'
   function navigate(next: Section) {
     setSection(next)
@@ -22,7 +27,7 @@ export function ApplicationShell({ mode, onModeChange, username, onSignOut }: { 
   const { saving, logout, logoutError, canLeave } = workspace
   return (
     <div className="app-shell">
-      <a className="skip-link" href="#main">Skip to workspace</a>
+      <a className="skip-link" href="#main">Skip to main content</a>
       <header className="app-header">
         <Brand />
         <Navigation section={section} onNavigate={navigate} showKeys={mode === 'api' && !!username} />

@@ -25,6 +25,19 @@ beforeAll(() => { HTMLDialogElement.prototype.showModal = function () { this.ope
 beforeEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('shared discussion pages', () => {
+  it('moves focus to the page after opening and leaving a discussion', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => json(url.endsWith('/posts/') ? [post] : [])))
+    render(<CollaborationRoutes section="discussions" username="alice" />)
+    const open = await screen.findByRole('button', { name: post.title })
+    open.focus()
+    fireEvent.click(open)
+    expect(screen.getByRole('main')).toHaveFocus()
+    const back = screen.getByRole('button', { name: '← Back to discussions' })
+    back.focus()
+    fireEvent.click(back)
+    expect(screen.getByRole('main')).toHaveFocus()
+  })
+
   it('creates a backend post and comment and displays the server responses', async () => {
     const fetch = vi.fn(async (url: string, options: RequestInit = {}) => {
       if (url.endsWith('/forums/posts/') && options.method === 'POST') return json(post, 201)

@@ -1,5 +1,7 @@
 # Sprint 2 readiness review
 
+**Historical scope — November 13, 2026:** this review preserves the findings, test counts and pending checks from local preparation before deployment. The later AWS release of `f5d886c`, hosted validation results and remaining acceptance work are recorded in the [current Sprint 2 acceptance record](sprint-2-acceptance.md). Pre-deployment statements below describe that earlier checkpoint.
+
 Reviewed locally November 13, 2026. Original base: `develop` at `d52608b4c799df7ec6138de6d93daa99f8501453`. Implementation branch: `feature/sprint-2-readiness`, available for team review in [PR #13](https://github.com/cp317-org/cp317/pull/13). No cloud deployment was performed. Follow-up preparation fixes the legacy-group privacy migration and adds the [AWS handoff](aws-handoff.md), offline production preflight, private S3 template, full local release checker and reproducible release packaging.
 
 ## Team work preserved

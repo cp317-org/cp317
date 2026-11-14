@@ -1,16 +1,48 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
+import boto3
 from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import DatabaseError
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from rest_framework.test import APIClient
 
 from forums.models import Forum, Group, GroupMembership
+from . import storage
 from .models import Resource
+
+
+@override_settings(RESOURCE_STORAGE_BACKEND="s3", S3_BUCKET_NAME="private-study", AWS_REGION="us-east-2")
+class ResourcePresigningTests(SimpleTestCase):
+    def test_download_redirect_uses_the_regional_host_and_sigv4_scope_without_network(self):
+        storage.s3_client.cache_clear()
+        self.addCleanup(storage.s3_client.cache_clear)
+        resource = Resource(storage_key="resources/fixtures/lecture.pdf", name="lecture.pdf",
+                            content_type="application/pdf")
+        with patch.dict("os.environ", {}, clear=True), \
+                patch("socket.getaddrinfo", side_effect=AssertionError("Presigning must stay offline")), \
+                patch("socket.socket.connect", side_effect=AssertionError("Presigning must stay offline")):
+            session = boto3.Session(aws_access_key_id="test-access-key", aws_secret_access_key="test-secret-key",
+                                    aws_session_token="test-session-token", region_name="us-east-2")
+            with patch("boto3.DEFAULT_SESSION", session):
+                response = storage.download(resource)
+                storage.s3_client().close()
+        self.assertEqual(response.status_code, 302)
+        url = urlsplit(response["Location"])
+        self.assertEqual(url.scheme, "https")
+        self.assertEqual(url.hostname, "private-study.s3.us-east-2.amazonaws.com")
+        self.assertEqual(url.path, "/resources/fixtures/lecture.pdf")
+        query = parse_qs(url.query)
+        self.assertEqual(query["X-Amz-Algorithm"], ["AWS4-HMAC-SHA256"])
+        self.assertEqual(query["X-Amz-Credential"][0].split("/")[2:], ["us-east-2", "s3", "aws4_request"])
+        self.assertEqual(query["X-Amz-Security-Token"], ["test-session-token"])
+        self.assertEqual(query["X-Amz-Expires"], ["300"])
+        self.assertEqual(query["response-content-type"], ["application/pdf"])
+        self.assertEqual(query["response-content-disposition"], ['attachment; filename="lecture.pdf"'])
 
 
 class ResourceTests(TestCase):

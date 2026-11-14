@@ -6,6 +6,9 @@ import { afterEach, vi } from 'vitest'
 const { jsdom } = globalThis as unknown as { jsdom: { window: { localStorage: Storage } } }
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: jsdom.window.localStorage })
 
+// jsdom does not implement the native dialog lifecycle.
+HTMLDialogElement.prototype.close = function () { this.open = false }
+
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()

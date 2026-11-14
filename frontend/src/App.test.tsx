@@ -21,9 +21,11 @@ describe('notes workspace', () => {
     const toggle = screen.getByRole('button', { name: 'Library' })
     fireEvent.click(toggle)
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('complementary', { name: 'Your library' })).toHaveFocus()
     fireEvent.click(screen.getByRole('button', { name: 'Open note Designing a REST API' }))
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     expect(screen.getByLabelText('Note title')).toHaveValue('Designing a REST API')
+    expect(screen.getByRole('main')).toHaveFocus()
   })
 
   it('creates, edits, searches, previews, and reopens a persisted note without a backend', async () => {

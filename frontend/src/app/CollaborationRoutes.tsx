@@ -1,5 +1,5 @@
 import { Button } from '../shared/components/Button'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ModerationPanel } from '../features/discussions/ModerationPanel'
 import { Icon } from '../shared/components/Icon'
 import { DiscussionsPage, DiscussionPage, CreatePostModal, useDiscussions } from '../features/discussions'
@@ -24,6 +24,13 @@ export function CollaborationRoutes({ section, username, active = true }: Props)
   const [search, setSearch] = useState('')
   const [modal, setModal] = useState<'post' | 'question' | 'community' | null>(null)
   const [previousSection, setPreviousSection] = useState(section)
+  const main = useRef<HTMLElement>(null)
+  const previousPage = useRef('')
+  const page = `${section}:${selectedCommunity}:${selectedPost}`
+  useEffect(() => {
+    if (active && previousPage.current && previousPage.current !== page) main.current?.focus()
+    previousPage.current = page
+  }, [active, page])
 
   if (previousSection !== section) {
     setPreviousSection(section)
@@ -55,7 +62,7 @@ export function CollaborationRoutes({ section, username, active = true }: Props)
     currentUsername={username} loading={discussions.loading} error={discussions.error} retry={discussions.retry}
     openPost={setSelectedPost} openCommunity={openCommunity} />
 
-  return <main id={active ? 'main' : undefined} tabIndex={-1} className="community-hub">
+  return <main ref={main} id={active ? 'main' : undefined} tabIndex={-1} className="community-hub">
     <div className="community-title">
       <div>
         <Heading>{post ? 'Discussion' : community ? 'Community' : section === 'discussions' ? 'Discussions' : 'Communities'}</Heading>

@@ -20,6 +20,7 @@ class StorageUnavailable(APIException):
 def s3_client():
     return boto3.client("s3", region_name=settings.AWS_REGION, config=Config(
         signature_version="s3v4", connect_timeout=5, read_timeout=30,
+        s3={"addressing_style": "virtual"},
         retries={"mode": "standard", "total_max_attempts": 2},
     ))
 
