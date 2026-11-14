@@ -189,6 +189,8 @@ Omit `--require-ai` when AI remains intentionally disabled; omit `CP317_KEK_FILE
 
 The corrected `forums/0004_group_visibility_and_tags.py` migrates legacy groups to private. Editing this migration is appropriate only because this branch is unreleased. If any database already applied the earlier public-default `0004`, stop for a reviewed visibility-remediation plan; do not fake or rerun the migration. Record the existing migration state before release.
 
+`forums/0007_merge_votes_and_resources.py` joins the teammate's voting migrations with the visibility/resource history. Keep both sets of original migrations and apply the normal migration graph; do not rename duplicate-numbered siblings or fake them. Existing votes, private groups and resources must survive the upgrade. Post/comment deletion now marks content removed, keeping its reports and file metadata for recovery; hosted checks must verify that removed posts and their downloads are inaccessible.
+
 The 60-second Gemini deadline is **provisional**, not a measured provider promise. A prior timeout reportedly cut off valid slow responses. Measure the chosen model and the full Amplify/Caddy path before tuning this value; check the proxy request budget too. Cancellation does not guarantee that the provider stops generation or charges. The application does not automatically retry AI calls. If ordinary requests routinely need longer than the hosted request budget, use a designed asynchronous job flow in a later increment instead of removing the bound or repeatedly increasing it. Keep Gemini settings private; `--require-ai` validates configuration only.
 
 ## Hosted smoke check

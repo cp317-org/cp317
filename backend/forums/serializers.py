@@ -1,7 +1,8 @@
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from .models import Group, GroupMembership, Forum, Comment, Report, UserFollowsUser
-from .permissions import can_post_to_group, group_role, visible_forums, visible_groups
+from .permissions import can_delete_content, can_post_to_group, group_role, visible_forums, visible_groups
+from .votes import with_vote_totals
 
 
 class GroupSerializer(serializers.ModelSerializer):
@@ -58,7 +59,18 @@ class MembershipChangeSerializer(serializers.Serializer):
             raise serializers.ValidationError("No user has that username.")
 
 
-class CommentSerializer(serializers.ModelSerializer):
+class VoteFieldsSerializer(serializers.ModelSerializer):
+    upvotes = serializers.IntegerField(source="vote_upvotes", read_only=True, default=0)
+    downvotes = serializers.IntegerField(source="vote_downvotes", read_only=True, default=0)
+    user_vote = serializers.IntegerField(read_only=True, allow_null=True, default=None)
+    can_delete = serializers.SerializerMethodField()
+
+    def get_can_delete(self, obj):
+        request = self.context.get("request")
+        return bool(request and can_delete_content(request.user, obj))
+
+
+class CommentSerializer(VoteFieldsSerializer):
     content = serializers.CharField(max_length=10000)
     owner_username = serializers.ReadOnlyField(source="owner.username")
     forum = serializers.UUIDField(source="forum_id", read_only=True)
@@ -66,7 +78,7 @@ class CommentSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Comment
-        fields = ["id", "forum", "parent", "owner_username", "content", "is_removed", "created_at", "updated_at"]
+        fields = ["id", "forum", "parent", "owner_username", "content", "upvotes", "downvotes", "user_vote", "can_delete", "is_removed", "created_at", "updated_at"]
         read_only_fields = ["id", "forum", "is_removed", "created_at", "updated_at"]
 
     def validate_parent(self, parent):
@@ -81,7 +93,7 @@ class CommentSerializer(serializers.ModelSerializer):
         return parent
 
 
-class ForumSerializer(serializers.ModelSerializer):
+class ForumSerializer(VoteFieldsSerializer):
     content = serializers.CharField(max_length=20000, trim_whitespace=True)
     owner_username = serializers.ReadOnlyField(source="owner.username")
     group_name = serializers.CharField(source="group.name", read_only=True, allow_null=True)
@@ -96,7 +108,7 @@ class ForumSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Forum
-        fields = ["id", "title", "content", "category", "course", "tags", "owner_username", "group", "group_name", "is_removed", "comment_count", "replies", "created_at", "updated_at"]
+        fields = ["id", "title", "content", "category", "course", "tags", "owner_username", "group", "group_name", "upvotes", "downvotes", "user_vote", "can_delete", "is_removed", "comment_count", "replies", "created_at", "updated_at"]
         read_only_fields = ["id", "owner_username", "group_name", "is_removed", "comment_count", "replies", "created_at", "updated_at"]
 
     def get_fields(self):
@@ -114,8 +126,10 @@ class ForumSerializer(serializers.ModelSerializer):
     def get_replies(self, obj):
         comments = getattr(obj, "visible_comments", None)
         if comments is None:
-            comments = obj.comments.filter(is_removed=False).select_related("owner", "forum")
-        return CommentSerializer(comments, many=True).data
+            comments = with_vote_totals(
+                obj.comments.filter(is_removed=False), self.context.get("request")
+            ).select_related("owner", "forum__group")
+        return CommentSerializer(comments, many=True, context=self.context).data
 
     def get_comment_count(self, obj):
         comments = getattr(obj, "visible_comments", None)
@@ -208,6 +222,10 @@ class ReportSerializer(serializers.ModelSerializer):
 
 class ReportActionSerializer(serializers.Serializer):
     action = serializers.ChoiceField(choices=["remove", "dismiss"])
+
+
+class VoteSerializer(serializers.Serializer):
+    type = serializers.ChoiceField(choices=["upvote", "downvote"])
 
 
 class UserFollowsUserSerializer(serializers.ModelSerializer):

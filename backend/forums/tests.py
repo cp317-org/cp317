@@ -4,7 +4,7 @@ from django.db import IntegrityError
 from rest_framework.test import APITestCase, APIClient
 import uuid
 
-from .models import Group, Forum, Comment, Report, UserFollowsUser
+from .models import Group, GroupMembership, Forum, Comment, Report, UserFollowsUser, Vote
 from .serializers import ReportSerializer
 
 User = get_user_model()
@@ -12,15 +12,12 @@ User = get_user_model()
 
 class ModelTests(TestCase):
     def setUp(self):
-        # Create two users for testing
         self.user1 = User.objects.create_user(username="alice", password="password123")
         self.user2 = User.objects.create_user(username="bob", password="password123")
 
     def test_user_cannot_follow_same_person_twice(self):
-        # Follow once (should succeed)
         UserFollowsUser.objects.create(follower=self.user1, following=self.user2)
-        
-        # Follow again (should raise IntegrityError due to UniqueConstraint)
+
         with self.assertRaises(IntegrityError):
             UserFollowsUser.objects.create(follower=self.user1, following=self.user2)
 
@@ -28,7 +25,7 @@ class ModelTests(TestCase):
         group = Group.objects.create(name="CS Study Group", owner=self.user1)
         forum = Forum.objects.create(title="Help with Python", owner=self.user1, group=group)
         comment = Comment.objects.create(forum=forum, owner=self.user2, content="Try using a list comprehension.")
-        
+
         self.assertEqual(str(comment), "Comment by bob on Help with Python")
 
 
@@ -40,7 +37,6 @@ class SerializerTests(TestCase):
         self.comment = Comment.objects.create(forum=self.forum, owner=self.user, content="Reply")
 
     def test_report_requires_either_forum_or_comment(self):
-        # Try to send a report with NO forum and NO comment
         serializer = ReportSerializer(data={
             "reporter_username": "alice",
             "reason": "This is bad"
@@ -49,7 +45,6 @@ class SerializerTests(TestCase):
         self.assertIn("You must report either a forum post or a comment, or a shared file.", str(serializer.errors))
 
     def test_report_cannot_have_both_forum_and_comment(self):
-        # Try to send a report with BOTH forum and comment
         serializer = ReportSerializer(data={
             "forum": self.forum.id,
             "comment": self.comment.id,
@@ -59,7 +54,6 @@ class SerializerTests(TestCase):
         self.assertIn("You cannot report a forum and a comment at the same time.", str(serializer.errors))
 
     def test_valid_report(self):
-        # Try a valid report (just a forum)
         serializer = ReportSerializer(data={
             "forum": self.forum.id,
             "reason": "Spam"
@@ -97,6 +91,8 @@ class ForumApiTests(APITestCase):
         self.assertEqual(response.data["tags"], ["routing", "networks"])
         self.assertEqual(response.data["replies"], [])
         self.assertIsNotNone(response.data["created_at"])
+        self.assertEqual(response.data["upvotes"], 0)
+        self.assertEqual(response.data["downvotes"], 0)
 
     def test_accounts_share_posts_and_comments_through_list_endpoints(self):
         created = self.client.post(self.posts_url, self.post_payload(), format="json")
@@ -108,6 +104,8 @@ class ForumApiTests(APITestCase):
         self.assertEqual(comment.status_code, 201)
         self.assertEqual(comment.data["owner_username"], "bob")
         self.assertEqual(comment.data["forum"], post_id)
+        self.assertEqual(comment.data["upvotes"], 0)
+        self.assertEqual(comment.data["downvotes"], 0)
 
         posts = self.client.get(self.posts_url)
         comments = self.client.get(comments_url)
@@ -229,3 +227,170 @@ class ReportEndpointTests(APITestCase):
         response = client.post(self.url, {"forum": str(self.forum.id), "reason": "Spam"}, format="json")
 
         self.assertEqual(response.status_code, 403)
+
+
+class VoteApiTests(APITestCase):
+    def setUp(self):
+        self.alice = User.objects.create_user(username="alice", password="password123")
+        self.bob = User.objects.create_user(username="bob", password="password123")
+        self.forum = Forum.objects.create(title="Help", content="Body", owner=self.alice)
+        self.comment = Comment.objects.create(forum=self.forum, owner=self.alice, content="Reply")
+        self.client.force_authenticate(user=self.bob)
+
+    def test_upvote_forum(self):
+        url = f"/api/forums/posts/{self.forum.id}/vote/"
+        res = self.client.post(url, {"type": "upvote"}, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["upvotes"], 1)
+        self.assertEqual(res.data["downvotes"], 0)
+
+        self.forum.refresh_from_db()
+        self.assertEqual(self.forum.upvotes, 1)
+        self.assertEqual(self.forum.downvotes, 0)
+
+    def test_downvote_forum(self):
+        url = f"/api/forums/posts/{self.forum.id}/vote/"
+        res = self.client.post(url, {"type": "downvote"}, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["upvotes"], 0)
+        self.assertEqual(res.data["downvotes"], 1)
+
+        self.forum.refresh_from_db()
+        self.assertEqual(self.forum.upvotes, 0)
+        self.assertEqual(self.forum.downvotes, 1)
+
+    def test_switch_and_toggle_votes_on_forum(self):
+        url = f"/api/forums/posts/{self.forum.id}/vote/"
+
+        # 1. Upvote
+        self.client.post(url, {"type": "upvote"}, format="json")
+        self.forum.refresh_from_db()
+        self.assertEqual(self.forum.upvotes, 1)
+        self.assertEqual(self.forum.downvotes, 0)
+
+        # 2. Switch to downvote
+        res2 = self.client.post(url, {"type": "downvote"}, format="json")
+        self.assertEqual(res2.status_code, 200)
+        self.forum.refresh_from_db()
+        self.assertEqual(self.forum.upvotes, 0)
+        self.assertEqual(self.forum.downvotes, 1)
+
+        # 3. Toggle off (click downvote again)
+        res3 = self.client.post(url, {"type": "downvote"}, format="json")
+        self.assertEqual(res3.status_code, 200)
+        self.forum.refresh_from_db()
+        self.assertEqual(self.forum.upvotes, 0)
+        self.assertEqual(self.forum.downvotes, 0)
+
+    def test_upvote_comment(self):
+        url = f"/api/forums/comments/{self.comment.id}/vote/"
+        res = self.client.post(url, {"type": "upvote"}, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["upvotes"], 1)
+
+        self.comment.refresh_from_db()
+        self.assertEqual(self.comment.upvotes, 1)
+        self.assertEqual(self.comment.downvotes, 0)
+
+    def test_switch_and_toggle_votes_on_comment(self):
+        url = f"/api/forums/comments/{self.comment.id}/vote/"
+
+        # 1. Upvote
+        self.client.post(url, {"type": "upvote"}, format="json")
+        self.comment.refresh_from_db()
+        self.assertEqual(self.comment.upvotes, 1)
+        self.assertEqual(self.comment.downvotes, 0)
+
+        # 2. Switch to downvote
+        res2 = self.client.post(url, {"type": "downvote"}, format="json")
+        self.assertEqual(res2.status_code, 200)
+        self.comment.refresh_from_db()
+        self.assertEqual(self.comment.upvotes, 0)
+        self.assertEqual(self.comment.downvotes, 1)
+
+        # 3. Toggle off
+        res3 = self.client.post(url, {"type": "downvote"}, format="json")
+        self.assertEqual(res3.status_code, 200)
+        self.comment.refresh_from_db()
+        self.assertEqual(self.comment.upvotes, 0)
+        self.assertEqual(self.comment.downvotes, 0)
+
+    def test_invalid_vote_type(self):
+        url = f"/api/forums/posts/{self.forum.id}/vote/"
+        res = self.client.post(url, {"type": "sidevote"}, format="json")
+        self.assertEqual(res.status_code, 400)
+
+    def test_anonymous_cannot_vote(self):
+        self.client.force_authenticate(user=None)
+        url = f"/api/forums/posts/{self.forum.id}/vote/"
+        res = self.client.post(url, {"type": "upvote"}, format="json")
+        self.assertEqual(res.status_code, 403)
+
+
+class DeleteApiTests(APITestCase):
+    def setUp(self):
+        self.alice = User.objects.create_user(username="alice", password="password123")
+        self.bob = User.objects.create_user(username="bob", password="password123")
+        self.charlie = User.objects.create_user(username="charlie", password="password123")
+
+        self.group = Group.objects.create(name="Test Group", owner=self.alice)
+        self.forum = Forum.objects.create(title="Help", content="Body", owner=self.alice, group=self.group)
+        self.comment = Comment.objects.create(forum=self.forum, owner=self.bob, content="Reply")
+
+    def test_owner_can_remove_forum(self):
+        self.client.force_authenticate(user=self.alice)
+        url = f"/api/forums/posts/{self.forum.id}/"
+
+        res = self.client.delete(url)
+        self.assertEqual(res.status_code, 204)
+        self.forum.refresh_from_db()
+        self.assertTrue(self.forum.is_removed)
+        self.assertTrue(Comment.objects.filter(id=self.comment.id).exists())
+        self.assertEqual(self.client.get(f"/api/forums/posts/{self.forum.id}/comments/").status_code, 404)
+
+    def test_non_owner_cannot_delete_forum(self):
+        self.client.force_authenticate(user=self.charlie)
+        url = f"/api/forums/posts/{self.forum.id}/"
+
+        res = self.client.delete(url)
+        self.assertEqual(res.status_code, 403)
+        self.assertTrue(Forum.objects.filter(id=self.forum.id).exists())
+
+    def test_group_moderator_can_delete_forum(self):
+        GroupMembership.objects.create(
+            group=self.group, user=self.charlie, role=GroupMembership.Role.MODERATOR
+        )
+
+        self.client.force_authenticate(user=self.charlie)
+        url = f"/api/forums/posts/{self.forum.id}/"
+
+        res = self.client.delete(url)
+        self.assertEqual(res.status_code, 204)
+        self.forum.refresh_from_db()
+        self.assertTrue(self.forum.is_removed)
+
+    def test_comment_owner_can_remove_comment(self):
+        self.client.force_authenticate(user=self.bob)
+        url = f"/api/forums/comments/{self.comment.id}/"
+
+        res = self.client.delete(url)
+        self.assertEqual(res.status_code, 204)
+        self.comment.refresh_from_db()
+        self.assertTrue(self.comment.is_removed)
+
+    def test_forum_owner_can_delete_comments_on_their_post(self):
+        self.client.force_authenticate(user=self.alice)
+        url = f"/api/forums/comments/{self.comment.id}/"
+
+        res = self.client.delete(url)
+        self.assertEqual(res.status_code, 204)
+        self.comment.refresh_from_db()
+        self.assertTrue(self.comment.is_removed)
+
+    def test_stranger_cannot_delete_comment(self):
+        self.client.force_authenticate(user=self.charlie)
+        url = f"/api/forums/comments/{self.comment.id}/"
+
+        res = self.client.delete(url)
+        self.assertEqual(res.status_code, 403)
+        self.assertTrue(Comment.objects.filter(id=self.comment.id).exists())

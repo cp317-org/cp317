@@ -2,6 +2,10 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
+    path("posts/<uuid:pk>/", views.ForumDestroyView.as_view(), name="post-delete"),
+    path("posts/<uuid:pk>/vote/", views.ForumVoteView.as_view(), name="post-vote"),
+    path("comments/<uuid:pk>/", views.CommentDestroyView.as_view(), name="comment-delete"),
+    path("comments/<uuid:pk>/vote/", views.CommentVoteView.as_view(), name="comment-vote"),
     path("groups/", views.GroupListCreateView.as_view(), name="groups"),
     path("groups/<uuid:pk>/", views.GroupDetailView.as_view(), name="group-detail"),
     path("groups/<uuid:pk>/membership/", views.GroupMembershipView.as_view(), name="group-membership"),

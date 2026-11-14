@@ -1,6 +1,7 @@
 import uuid
 from django.conf import settings
 from django.db import models
+from django.db.models import Q
 
 
 class Group(models.Model):
@@ -31,7 +32,7 @@ class GroupMembership(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="group_memberships")
     group = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="memberships")
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.MEMBER)
-    
+
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["user", "group"], name="unique_user_group")
@@ -56,6 +57,8 @@ class Forum(models.Model):
     course = models.CharField(max_length=100, blank=True)
     tags = models.JSONField(default=list, blank=True)
     is_removed = models.BooleanField(default=False)
+    upvotes = models.IntegerField(default=0)
+    downvotes = models.IntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -74,6 +77,8 @@ class Comment(models.Model):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="comments")
     content = models.TextField()
     is_removed = models.BooleanField(default=False)
+    upvotes = models.IntegerField(default=0)
+    downvotes = models.IntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -128,3 +133,26 @@ class UserFollowsUser(models.Model):
 
     def __str__(self):
         return f"{self.follower.username} follows {self.following.username}"
+
+
+class Vote(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    forum = models.ForeignKey(Forum, on_delete=models.CASCADE, null=True, blank=True)
+    comment = models.ForeignKey(Comment, on_delete=models.CASCADE, null=True, blank=True)
+    value = models.SmallIntegerField(choices=[(1, "Upvote"), (-1, "Downvote")], default=1)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "forum"],
+                name="unique_user_forum_vote",
+                condition=Q(forum__isnull=False)
+            ),
+            models.UniqueConstraint(
+                fields=["user", "comment"],
+                name="unique_user_comment_vote",
+                condition=Q(comment__isnull=False)
+            )
+        ]

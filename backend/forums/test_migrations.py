@@ -6,6 +6,77 @@ from rest_framework.test import APIClient
 
 
 class ForumUpgradeTests(TransactionTestCase):
+    def test_voting_branch_upgrade_preserves_votes_notes_and_private_group_access(self):
+        executor = MigrationExecutor(connection)
+        latest = executor.loader.graph.leaf_nodes()
+        legacy = [("forums", "0006_vote_value"), ("core", "0003_merge_userapi_username")]
+        # Remove the sibling privacy/resources branch while retaining the exact
+        # teammate voting schema, as an existing develop database would have it.
+        executor.migrate([("forums", "0003_comment_parent"), ("resources", None)])
+        executor = MigrationExecutor(connection)
+        executor.migrate(legacy)
+        try:
+            apps = executor.loader.project_state(legacy).apps
+            User = apps.get_model("auth", "User")
+            owner = User.objects.create(username="votelegacyowner")
+            member = User.objects.create(username="votelegacymember")
+            outsider = User.objects.create(username="votelegacyoutsider")
+            group = apps.get_model("forums", "Group").objects.create(
+                owner=owner, name="Vote branch group", tags="calculus, study",
+            )
+            membership = apps.get_model("forums", "GroupMembership").objects.create(
+                user=member, group=group, role="moderator",
+            )
+            post = apps.get_model("forums", "Forum").objects.create(
+                owner=owner, group=group, title="Original voted post", content="Keep discussion", upvotes=1,
+            )
+            comment = apps.get_model("forums", "Comment").objects.create(
+                owner=member, forum=post, content="Keep reply", downvotes=1,
+            )
+            vote_model = apps.get_model("forums", "Vote")
+            post_vote = vote_model.objects.create(user=member, forum=post, value=1)
+            comment_vote = vote_model.objects.create(user=owner, comment=comment, value=-1)
+            report = apps.get_model("forums", "Report").objects.create(
+                reporter=owner, comment=comment, reason="Keep report",
+            )
+            note = apps.get_model("core", "Note").objects.create(owner=member, title="Original note", content="# Keep notes")
+            quiz = apps.get_model("core", "Quiz").objects.create(note=note, title="Original quiz", questions=[{"original": True}])
+            MigrationExecutor(connection).migrate(latest)
+
+            from core.models import Note, Quiz
+            from .models import Comment, Forum, Group, GroupMembership, Report, Vote
+
+            self.assertEqual(Note.objects.get(pk=note.pk).content, "# Keep notes")
+            self.assertEqual(Quiz.objects.get(pk=quiz.pk).questions, [{"original": True}])
+            self.assertEqual(Group.objects.get(pk=group.pk).visibility, "private")
+            self.assertEqual(Group.objects.get(pk=group.pk).tags, ["calculus", "study"])
+            self.assertEqual(GroupMembership.objects.get(pk=membership.pk).role, "moderator")
+            self.assertTrue(GroupMembership.objects.filter(group_id=group.pk, user_id=owner.pk, role="owner").exists())
+            self.assertEqual((Forum.objects.get(pk=post.pk).upvotes, Comment.objects.get(pk=comment.pk).downvotes), (1, 1))
+            preserved_vote = Vote.objects.get(pk=post_vote.pk)
+            self.assertEqual((preserved_vote.user_id, preserved_vote.forum_id, preserved_vote.value), (member.pk, post.pk, 1))
+            self.assertEqual(preserved_vote.created_at, post_vote.created_at)
+            self.assertEqual(Vote.objects.get(pk=comment_vote.pk).value, -1)
+            self.assertEqual(Vote.objects.get(pk=comment_vote.pk).comment_id, comment.pk)
+            self.assertEqual(Report.objects.get(pk=report.pk).reason, "Keep report")
+            self.assertIsNone(Report.objects.get(pk=report.pk).resource_id)
+            self.assertEqual(MigrationExecutor(connection).loader.graph.leaf_nodes("forums"), [("forums", "0007_merge_votes_and_resources")])
+
+            client = APIClient()
+            client.force_authenticate(get_user_model().objects.get(pk=outsider.pk))
+            self.assertEqual(client.get("/api/forums/posts/").data, [])
+            for target in (f"posts/{post.pk}", f"comments/{comment.pk}"):
+                self.assertEqual(client.post(f"/api/forums/{target}/vote/", {"type": "upvote"}, format="json").status_code, 404)
+                self.assertEqual(client.delete(f"/api/forums/{target}/").status_code, 404)
+            client.force_authenticate(get_user_model().objects.get(pk=member.pk))
+            listed = client.get("/api/forums/posts/").data[0]
+            self.assertEqual((listed["upvotes"], listed["user_vote"]), (1, 1))
+            self.assertEqual(listed["replies"][0]["downvotes"], 1)
+            toggled = client.post(f"/api/forums/posts/{post.pk}/vote/", {"type": "downvote"}, format="json")
+            self.assertEqual(toggled.data, {"upvotes": 0, "downvotes": 1, "user_vote": -1})
+        finally:
+            MigrationExecutor(connection).migrate(latest)
+
     def test_legacy_group_data_stays_private_after_upgrade(self):
         executor = MigrationExecutor(connection)
         latest = executor.loader.graph.leaf_nodes()

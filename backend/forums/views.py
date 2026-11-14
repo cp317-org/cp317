@@ -7,11 +7,12 @@ from rest_framework import generics
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-from .models import Comment, Forum, Group, GroupMembership, Report
-from .permissions import can_post_to_group, group_role, visible_forums, visible_groups
+from .models import Comment, Forum, Group, GroupMembership, Report, Vote
+from .permissions import can_delete_content, can_post_to_group, group_role, visible_forums, visible_groups
+from .votes import with_vote_totals
 from .serializers import (
     CommentSerializer, ForumSerializer, GroupMembershipSerializer, GroupSerializer,
-    MembershipChangeSerializer, ReportActionSerializer, ReportSerializer,
+    MembershipChangeSerializer, ReportActionSerializer, ReportSerializer, VoteSerializer,
 )
 
 
@@ -152,8 +153,10 @@ class ForumListCreateView(generics.ListCreateAPIView):
             except ValueError:
                 raise ValidationError({"group": "Choose a valid group."})
             forums = forums.filter(group=group)
-        visible_comments = Comment.objects.filter(is_removed=False).select_related("owner", "forum", "parent")
-        return forums.select_related("owner", "group").prefetch_related(
+        visible_comments = with_vote_totals(
+            Comment.objects.filter(is_removed=False), self.request
+        ).select_related("owner", "forum__group", "parent")
+        return with_vote_totals(forums, self.request).select_related("owner", "group").prefetch_related(
             Prefetch("comments", queryset=visible_comments, to_attr="visible_comments")
         )
 
@@ -169,13 +172,84 @@ class ForumCommentListCreateView(generics.ListCreateAPIView):
         return get_object_or_404(visible_forums(self.request.user).select_related("group"), pk=self.kwargs["pk"])
 
     def get_queryset(self):
-        return Comment.objects.filter(forum=self.get_forum(), is_removed=False).select_related("owner", "forum", "parent")
+        return with_vote_totals(
+            Comment.objects.filter(forum=self.get_forum(), is_removed=False), self.request
+        ).select_related("owner", "forum__group", "parent")
 
     def perform_create(self, serializer):
         forum = self.get_forum()
         if forum.group_id and not can_post_to_group(self.request.user, forum.group):
             raise PermissionDenied("Join this group before replying.")
         serializer.save(forum=forum, owner=self.request.user)
+
+
+class ContentMutationView(generics.GenericAPIView):
+    permission_classes = [IsAuthenticated]
+    model = Forum
+
+    def get_target(self):
+        if self.model is Forum:
+            targets = visible_forums(self.request.user).select_related("group")
+        else:
+            targets = Comment.objects.filter(
+                forum__in=visible_forums(self.request.user), is_removed=False,
+            ).select_related("forum__group")
+        # The target row serializes all toggles, including two first votes by the
+        # same user; nullable group joins must not be locked on PostgreSQL.
+        return get_object_or_404(targets.select_for_update(of=("self",)), pk=self.kwargs["pk"])
+
+
+class ForumDestroyView(ContentMutationView):
+    def delete(self, request, pk):
+        with transaction.atomic():
+            target = self.get_target()
+            if not can_delete_content(request.user, target):
+                raise PermissionDenied("You do not have permission to delete this content.")
+            # Keep report evidence and attachment metadata for recovery/retention.
+            target.is_removed = True
+            target.save(update_fields=["is_removed"])
+        return Response(status=204)
+
+
+class CommentDestroyView(ForumDestroyView):
+    model = Comment
+
+
+class ForumVoteView(ContentMutationView):
+    serializer_class = VoteSerializer
+
+    def post(self, request, pk):
+        payload = self.get_serializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        value = 1 if payload.validated_data["type"] == "upvote" else -1
+        with transaction.atomic():
+            target = self.get_target()
+            forum = target if self.model is Forum else target.forum
+            if forum.group_id and not can_post_to_group(request.user, forum.group):
+                raise PermissionDenied("Join this group before voting.")
+            field = "forum" if self.model is Forum else "comment"
+            votes = Vote.objects.filter(**{field: target})
+            previous = votes.filter(user=request.user).first()
+            if previous and previous.value == value:
+                previous.delete()
+                value = None
+            elif previous:
+                previous.value = value
+                previous.save(update_fields=["value"])
+            else:
+                Vote.objects.create(user=request.user, value=value, **{field: target})
+            totals = votes.aggregate(
+                upvotes=Count("pk", filter=Q(value=1)),
+                downvotes=Count("pk", filter=Q(value=-1)),
+            )
+            # Retain teammate counter columns for compatibility, while reads use
+            # the ledger so account deletion cannot leave visible stale totals.
+            type(target).objects.filter(pk=target.pk).update(**totals)
+        return Response({**totals, "user_vote": value})
+
+
+class CommentVoteView(ForumVoteView):
+    model = Comment
 
 
 def moderatable_reports(user):

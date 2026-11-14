@@ -3,8 +3,8 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { useDiscussions } from './useDiscussions'
 
 const id = '22222222-2222-4222-8222-222222222222'
-const comment = { id: '33333333-3333-4333-8333-333333333333', forum: id, parent: null, owner_username: 'bob', content: 'Reply', is_removed: false, created_at: '2026-11-12T12:00:00Z', updated_at: '2026-11-12T12:00:00Z' }
-const post = { id, title: 'Discussion', content: 'Body', category: 'General Discussion', course: '', tags: [], owner_username: 'alice', group: null, group_name: null, is_removed: false, comment_count: 1, replies: [comment], created_at: comment.created_at, updated_at: comment.updated_at }
+const comment = { id: '33333333-3333-4333-8333-333333333333', forum: id, parent: null, owner_username: 'bob', content: 'Reply', is_removed: false, created_at: '2026-11-12T12:00:00Z', updated_at: '2026-11-12T12:00:00Z', upvotes: 0, downvotes: 0, user_vote: null, can_delete: true }
+const post = { id, title: 'Discussion', content: 'Body', category: 'General Discussion', course: '', tags: [], owner_username: 'alice', group: null, group_name: null, is_removed: false, comment_count: 1, replies: [comment], created_at: comment.created_at, updated_at: comment.updated_at, upvotes: 0, downvotes: 0, user_vote: null, can_delete: true }
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
 beforeEach(() => vi.unstubAllGlobals())
 
@@ -93,5 +93,71 @@ it('does not restore private content from a post confirmed after leaving the gro
   act(() => { writing = result.current.createPost({ title: post.title, body: post.content, category: 'General Discussion', course: '', tags: [] }, groupId) })
   act(() => result.current.refreshGroupAccess(groupId, true))
   await act(async () => { finishCreate(json({ ...post, group: groupId })); await writing })
+  expect(result.current.posts).toEqual([])
+})
+
+it('serializes votes and preserves confirmed server counts against an older post read', async () => {
+  let reads = 0
+  let finishRead!: (value: Response) => void
+  let finishVote!: (value: Response) => void
+  const fetch = vi.fn(async (url: string) => {
+    if (url.endsWith('/vote/')) return new Promise<Response>(resolve => { finishVote = resolve })
+    if (++reads === 1) return json([post])
+    return new Promise<Response>(resolve => { finishRead = resolve })
+  })
+  vi.stubGlobal('fetch', fetch)
+  const { result } = renderHook(() => useDiscussions())
+  await waitFor(() => expect(result.current.posts).toHaveLength(1))
+  act(() => result.current.retry())
+  await waitFor(() => expect(reads).toBe(2))
+  let voting!: Promise<void>
+  act(() => {
+    voting = result.current.votePost(id, 'upvote')
+    void result.current.votePost(id, 'downvote')
+  })
+  expect(result.current.busyPostId).toBe(id)
+  expect(fetch.mock.calls.filter(([url]) => url.endsWith('/vote/'))).toHaveLength(1)
+  await act(async () => { finishVote(json({ upvotes: 4, downvotes: 2, user_vote: 1 })); await voting })
+  await act(async () => finishRead(json([post])))
+  expect(result.current.posts[0]).toMatchObject({ upvotes: 4, downvotes: 2, userVote: 1 })
+  expect(result.current.busyPostId).toBe('')
+})
+
+it('does not resurrect a confirmed deletion from an older post read', async () => {
+  let reads = 0
+  let finishRead!: (value: Response) => void
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, options: RequestInit) => {
+    if (options.method === 'DELETE') return new Response(null, { status: 204 })
+    if (++reads === 1) return json([post])
+    if (reads === 2) return new Promise<Response>(resolve => { finishRead = resolve })
+    return json([])
+  }))
+  const { result } = renderHook(() => useDiscussions())
+  await waitFor(() => expect(result.current.posts).toHaveLength(1))
+  act(() => result.current.retry())
+  await waitFor(() => expect(reads).toBe(2))
+  await act(async () => { await result.current.deletePost(id) })
+  expect(result.current.posts).toEqual([])
+  await act(async () => finishRead(json([post])))
+  expect(result.current.posts).toEqual([])
+})
+
+it('does not retain a moderated post just because its earlier vote is confirmed during refresh', async () => {
+  let reads = 0
+  let finishRead!: (value: Response) => void
+  let finishVote!: (value: Response) => void
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/vote/')) return new Promise<Response>(resolve => { finishVote = resolve })
+    if (++reads === 1) return json([post])
+    return new Promise<Response>(resolve => { finishRead = resolve })
+  }))
+  const { result } = renderHook(() => useDiscussions())
+  await waitFor(() => expect(result.current.posts).toHaveLength(1))
+  let voting!: Promise<void>
+  act(() => { voting = result.current.votePost(id, 'upvote') })
+  act(() => result.current.retry())
+  await waitFor(() => expect(reads).toBe(2))
+  await act(async () => { finishVote(json({ upvotes: 1, downvotes: 0, user_vote: 1 })); await voting })
+  await act(async () => finishRead(json([])))
   expect(result.current.posts).toEqual([])
 })

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { createForumComment, createForumPost, listForumComments, listForumPosts } from '../../shared/api/forum-client'
+import { createForumComment, createForumPost, deleteForumPost, listForumComments, listForumPosts, voteForumPost } from '../../shared/api/forum-client'
 import type { ForumCommentRecord, ForumPostRecord } from '../../shared/api/forum-client'
 import type { Post, PostInput, Reply } from './types'
 
@@ -7,6 +7,9 @@ function mapReply(comment: ForumCommentRecord): Reply {
   return {
     id: comment.id, parentId: comment.parent ?? null, author: comment.owner_username, body: comment.content,
     date: comment.created_at, reportable: true,
+    upvotes: comment.upvotes,
+    downvotes: comment.downvotes,
+    userVote: comment.user_vote, canDelete: comment.can_delete,
   }
 }
 
@@ -15,6 +18,9 @@ function mapPost(record: ForumPostRecord): Post {
     id: record.id, author: record.owner_username, title: record.title, body: record.content,
     category: record.category, course: record.course, communityId: record.group ?? '', tags: record.tags,
     date: record.created_at, replies: record.replies.map(mapReply), reportable: true,
+    upvotes: record.upvotes,
+    downvotes: record.downvotes,
+    userVote: record.user_vote, canDelete: record.can_delete,
   }
 }
 
@@ -27,8 +33,12 @@ export function useDiscussions(active = true) {
   const [revision, setRevision] = useState(0)
   const [commentsLoading, setCommentsLoading] = useState(false)
   const [commentsError, setCommentsError] = useState('')
+  const [busyPostId, setBusyPostId] = useState('')
+  const [postActionError, setPostActionError] = useState<{ id: string; message: string } | null>(null)
+  const postActionPending = useRef(false)
   const mutation = useRef(0)
   const postWrites = useRef(new Map<string, number>())
+  const voteWrites = useRef(new Map<string, number>())
   const commentWrites = useRef(new Map<string, number>())
   const commentRequest = useRef(0)
   const postRequest = useRef(0)
@@ -47,7 +57,14 @@ export function useDiscussions(active = true) {
         setPosts(current => {
           const newer = current.filter(item => (postWrites.current.get(item.id) ?? 0) > started)
           const newerIds = new Set(newer.map(item => item.id))
-          return [...newer, ...loaded.filter(item => !newerIds.has(item.id))]
+          const currentById = new Map(current.map(item => [item.id, item]))
+          return [...newer, ...loaded.filter(item => !newerIds.has(item.id)).map(item => {
+            const latest = currentById.get(item.id)
+            // A confirmed vote updates counts but must not retain content removed by moderation.
+            return latest && (voteWrites.current.get(item.id) ?? 0) > started
+              ? { ...item, upvotes: latest.upvotes, downvotes: latest.downvotes, userVote: latest.userVote }
+              : item
+          })]
         })
       }
     }).catch(reason => {
@@ -123,9 +140,41 @@ export function useDiscussions(active = true) {
     }
   }
 
+  async function runPostAction(id: string, action: () => Promise<void>) {
+    if (postActionPending.current) return
+    postActionPending.current = true
+    setBusyPostId(id)
+    setPostActionError(null)
+    try {
+      await action()
+    } catch (reason) {
+      setPostActionError({ id, message: reason instanceof Error ? reason.message : 'Could not update this discussion.' })
+    } finally {
+      postActionPending.current = false
+      setBusyPostId('')
+    }
+  }
+
+  function votePost(id: string, type: 'upvote' | 'downvote') {
+    return runPostAction(id, async () => {
+      const counts = await voteForumPost(id, type)
+      voteWrites.current.set(id, ++mutation.current)
+      updatePost(id, post => ({ ...post, upvotes: counts.upvotes, downvotes: counts.downvotes, userVote: counts.user_vote }))
+    })
+  }
+
+  function deletePost(id: string) {
+    return runPostAction(id, async () => {
+      await deleteForumPost(id)
+      setPosts(current => current.filter(post => post.id !== id))
+      retry()
+    })
+  }
+
   return {
     posts, filter, setFilter, loading, error, retry, createPost, refreshGroupAccess,
     respond, loadComments, commentsLoading, commentsError,
+    votePost, deletePost, busyPostId, postActionError,
   }
 }
 export type DiscussionsModel = ReturnType<typeof useDiscussions>

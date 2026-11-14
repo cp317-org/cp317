@@ -2,7 +2,7 @@
 
 from django.db.models import Q
 
-from .models import Forum, Group, GroupMembership
+from .models import Comment, Forum, Group, GroupMembership
 
 
 def visible_groups(user):
@@ -44,4 +44,14 @@ def can_moderate_forum(user, forum):
         and group_role(user, forum.group) in {
             GroupMembership.Role.OWNER, GroupMembership.Role.CO_OWNER, GroupMembership.Role.MODERATOR,
         }
+    )
+
+
+def can_delete_content(user, obj):
+    if not user.is_authenticated:
+        return False
+    forum = obj.forum if isinstance(obj, Comment) else obj
+    return (
+        obj.owner_id == user.pk or forum.owner_id == user.pk
+        or can_moderate_forum(user, forum)
     )

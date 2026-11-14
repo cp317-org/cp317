@@ -41,7 +41,7 @@ it('persists join and leave and uses server member counts', async () => {
 })
 
 it('keeps private-community posts attached to their real group', async () => {
-  const post = { id: '22222222-2222-4222-8222-222222222222', title: 'Private question', content: 'Team only', category: 'General Discussion', course: '', tags: [], owner_username: 'alice', group: group.id, group_name: group.name, is_removed: false, comment_count: 0, replies: [], created_at: group.created_at, updated_at: group.created_at }
+  const post = { id: '22222222-2222-4222-8222-222222222222', title: 'Private question', content: 'Team only', category: 'General Discussion', course: '', tags: [], owner_username: 'alice', group: group.id, group_name: group.name, is_removed: false, comment_count: 0, replies: [], created_at: group.created_at, updated_at: group.created_at, upvotes: 0, downvotes: 0, user_vote: null, can_delete: true }
   const fetch = vi.fn(async (url: string, options: RequestInit) => {
     if (url.endsWith('/groups/')) return json([group])
     if (url.endsWith('/posts/') && options.method === 'POST') return json(post, 201)
@@ -62,7 +62,7 @@ it('keeps private-community posts attached to their real group', async () => {
 
 it('uses server capabilities so staff can read and post in a private group without joining', async () => {
   const staffGroup = { ...group, joined: false, role: null, can_post: true, can_view_members: true }
-  const post = { id: '22222222-2222-4222-8222-222222222222', title: 'Private team post', content: 'Visible to authorized staff', category: 'General Discussion', course: '', tags: [], owner_username: 'alice', group: group.id, group_name: group.name, is_removed: false, comment_count: 0, replies: [], created_at: group.created_at, updated_at: group.created_at }
+  const post = { id: '22222222-2222-4222-8222-222222222222', title: 'Private team post', content: 'Visible to authorized staff', category: 'General Discussion', course: '', tags: [], owner_username: 'alice', group: group.id, group_name: group.name, is_removed: false, comment_count: 0, replies: [], created_at: group.created_at, updated_at: group.created_at, upvotes: 0, downvotes: 0, user_vote: null, can_delete: true }
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     if (url.endsWith('/groups/')) return json([staffGroup])
     if (url.endsWith('/posts/')) return json([post])
@@ -79,7 +79,7 @@ it('uses server capabilities so staff can read and post in a private group witho
 
 it('clears private discussions when leaving from a community card before the follow-up group read finishes', async () => {
   const memberGroup = { ...group, role: 'moderator' as const, owner_username: 'alice' }
-  const post = { id: '22222222-2222-4222-8222-222222222222', title: 'Private cached post', content: 'Private cached content', category: 'General Discussion', course: '', tags: [], owner_username: 'alice', group: group.id, group_name: group.name, is_removed: false, comment_count: 0, replies: [], created_at: group.created_at, updated_at: group.created_at }
+  const post = { id: '22222222-2222-4222-8222-222222222222', title: 'Private cached post', content: 'Private cached content', category: 'General Discussion', course: '', tags: [], owner_username: 'alice', group: group.id, group_name: group.name, is_removed: false, comment_count: 0, replies: [], created_at: group.created_at, updated_at: group.created_at, upvotes: 0, downvotes: 0, user_vote: null, can_delete: true }
   const report = { id: '33333333-3333-4333-8333-333333333333', reporter: '2', reporter_username: 'bob', forum: post.id, comment: null, reason: 'Spam', is_resolved: false, created_at: group.created_at, target_kind: 'post', target_title: post.title, target_content: post.content, group: group.id }
   let left = false
   let finishGroups!: (value: Response) => void

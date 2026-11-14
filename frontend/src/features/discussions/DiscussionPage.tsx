@@ -17,9 +17,17 @@ export function DiscussionPage({ post, community, model, openCommunity, currentU
   useEffect(() => { void model.loadComments(post.id) }, [post.id])
 
   return <>
-    <DiscussionPost post={post} community={community} full currentUsername={currentUsername}
+    <DiscussionPost
+      post={post}
+      community={community}
+      full
+      currentUsername={currentUsername}
       open={() => document.getElementById('responses')?.scrollIntoView()}
       openCommunity={() => openCommunity(post.communityId)}
+      onVote={model.votePost}
+      onDelete={model.deletePost}
+      busy={Boolean(model.busyPostId)}
+      error={model.postActionError?.id === post.id ? model.postActionError.message : ''}
     />
     <SharedResources key={post.id} forum={post.id} canUpload={!post.communityId || community?.can_post === true} username={currentUsername} refreshVersion={refreshVersion} />
     <div id="responses">

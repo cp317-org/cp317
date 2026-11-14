@@ -32,6 +32,10 @@ Request/response bodies are JSON except file uploads (`multipart/form-data`), do
 | POST | `/forums/posts/` | `{ "title": "…", "content": "…", "category": "…", "course": "…", "tags": [], "group": "<UUID>" }` (`group` optional/null) | Created `ForumPost` (201) |
 | GET | `/forums/posts/:id/comments/` | — | `Comment[]` |
 | POST | `/forums/posts/:id/comments/` | `{ "content": "…", "parent": "<comment UUID>" }` (parent optional) | Created `Comment` (201) |
+| POST | `/forums/posts/:id/vote/` | `{ "type": "upvote" }` or `{ "type": "downvote" }` | Updated `{ "upvotes": 1, "downvotes": 0 }` (200) |
+| POST | `/forums/comments/:id/vote/` | Same vote body | Updated vote counts (200) |
+| DELETE | `/forums/posts/:id/` | — | Owner removes post from visible content (204) |
+| DELETE | `/forums/comments/:id/` | — | Owner removes comment from visible content (204) |
 | GET | `/forums/reports/` | — | Unresolved reports the caller can moderate; `?resolved=true` or `?resolved=all` also supported |
 | POST | `/forums/reports/` | One of `forum`, `comment`, or `resource` plus `reason` | `Report` (201) |
 | PATCH | `/forums/reports/:id/` | `{ "action": "remove" }` or `{ "action": "dismiss" }` | Resolved `Report` (200) |
@@ -61,7 +65,11 @@ Posts store a title (up to 200 characters), content (up to 20,000), category (`G
 
 Comments return `id`, `forum`, nullable `parent`, `content`, `owner_username`, `is_removed`, and timestamps; content is limited to 10,000 characters. Omit `parent` or send `null` for a top-level comment; send a nonremoved comment UUID from the same post for a nested reply. A missing, removed, or cross-post parent returns `400`. The comments endpoint returns a flat array with parent IDs. The frontend deduplicates confirmed replies and removes moderated records after refetch, while preserving a confirmed new reply that arrives during an older request.
 
-**Prototype history:** before the November 13 integration, community creation/membership was temporary React state, and community posts discarded their group assignment. The prototype also offered a category selector and an optional local image preview. Those two controls were removed because they had no persistent backend fields/storage; the existing shared visual styling and community cards remain. Durable likes/votes and follow-user controls are not implemented.
+Posts and comments include read-only `upvotes`, `downvotes`, `user_vote` (`1`, `-1`, or `null`), and `can_delete`. Vote responses include the caller's `user_vote`. A user's repeated vote in the same direction removes that vote; the opposite direction switches it. Votes persist in PostgreSQL and update their target's counters within one locked transaction. Private-group access, membership and removed-content checks apply to voting. The post UI disables overlapping actions, uses server-confirmed counts, and displays failures without pretending the action succeeded. Comment voting is available through the API; comment voting controls are not part of the current UI.
+
+Deletion uses the same soft-removal flag as moderation. Removed posts/comments disappear from ordinary reads, and a removed post's files cannot be downloaded. Resource metadata and report history are retained for recovery and review rather than discarded. Authors can remove their own content; a post owner can remove its comments, and authorized group moderators or staff can remove content within their access scope. The server supplies `can_delete`; ordinary nonowners cannot delete someone else's post. The report workflow additionally records a report resolution. The post UI confirms deletion and removes the card only after server success.
+
+**Prototype history:** before the November 13 integration, community creation/membership was temporary React state, and community posts discarded their group assignment. The prototype also offered a category selector and an optional local image preview. Those two controls were removed because they had no persistent backend fields/storage; the existing shared visual styling and community cards remain. Follow-user controls are not implemented.
 
 ## Reports and moderation
 

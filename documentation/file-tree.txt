@@ -65,8 +65,12 @@ cp317/
 |   |   |   |-- 0001_initial.py
 |   |   |   |-- 0002_forum_post_fields.py
 |   |   |   |-- 0003_comment_parent.py
+|   |   |   |-- 0004_comment_downvotes_comment_upvotes_forum_downvotes_and_more.py
 |   |   |   |-- 0004_group_visibility_and_tags.py
 |   |   |   |-- 0005_report_resource_target.py
+|   |   |   |-- 0005_vote.py
+|   |   |   |-- 0006_vote_value.py
+|   |   |   |-- 0007_merge_votes_and_resources.py
 |   |   |   `-- __init__.py
 |   |   |-- __init__.py
 |   |   |-- admin.py
@@ -78,9 +82,11 @@ cp317/
 |   |   |-- test_groups.py
 |   |   |-- test_migrations.py
 |   |   |-- test_moderation.py
+|   |   |-- test_voting.py
 |   |   |-- tests.py
 |   |   |-- urls.py
-|   |   `-- views.py
+|   |   |-- views.py
+|   |   `-- votes.py
 |   |-- resources/
 |   |   |-- migrations/
 |   |   |   |-- 0001_initial.py

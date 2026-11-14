@@ -28,6 +28,10 @@ export type ForumCommentRecord = {
   is_removed: boolean
   created_at: string
   updated_at: string
+  upvotes: number
+  downvotes: number
+  user_vote: 1 | -1 | null
+  can_delete: boolean
 }
 export type ForumPostRecord = {
   id: string
@@ -44,6 +48,10 @@ export type ForumPostRecord = {
   replies: ForumCommentRecord[]
   created_at: string
   updated_at: string
+  upvotes: number
+  downvotes: number
+  user_vote: 1 | -1 | null
+  can_delete: boolean
 }
 export type NewForumPost = Pick<ForumPostRecord, 'title' | 'content' | 'category' | 'course' | 'tags'> & { group?: string }
 export type GroupRole = 'owner' | 'co-owner' | 'moderator' | 'member'
@@ -79,7 +87,8 @@ function isForumComment(value: unknown): value is ForumCommentRecord {
     uuidPattern.test(item.forum) && typeof item.owner_username === 'string' && typeof item.content === 'string' &&
     (item.parent === undefined || item.parent === null || (typeof item.parent === 'string' && uuidPattern.test(item.parent))) &&
     typeof item.is_removed === 'boolean' && typeof item.created_at === 'string' && Number.isFinite(Date.parse(item.created_at)) &&
-    typeof item.updated_at === 'string' && Number.isFinite(Date.parse(item.updated_at))
+    typeof item.updated_at === 'string' && Number.isFinite(Date.parse(item.updated_at)) &&
+    typeof item.can_delete === 'boolean' && isVoteCounts(item)
 }
 
 function isForumPost(value: unknown): value is ForumPostRecord {
@@ -92,7 +101,8 @@ function isForumPost(value: unknown): value is ForumPostRecord {
     (typeof item.group_name === 'string' || item.group_name === null) && typeof item.is_removed === 'boolean' &&
     typeof item.comment_count === 'number' && Number.isInteger(item.comment_count) && Array.isArray(item.replies) &&
     item.replies.every(isForumComment) && typeof item.created_at === 'string' && Number.isFinite(Date.parse(item.created_at)) &&
-    typeof item.updated_at === 'string' && Number.isFinite(Date.parse(item.updated_at))
+    typeof item.updated_at === 'string' && Number.isFinite(Date.parse(item.updated_at)) &&
+    typeof item.can_delete === 'boolean' && isVoteCounts(item)
 }
 
 async function requestForumApi<T>(path: string, validate: (value: unknown) => value is T, method = 'GET', body?: unknown): Promise<T> {
@@ -121,6 +131,30 @@ export function createForumComment(postId: string, content: string, parentId?: s
   const validate = (value: unknown): value is ForumCommentRecord =>
     isForumComment(value) && (!parentId || value.parent === parentId)
   return requestForumApi(`/forums/posts/${encodeURIComponent(postId)}/comments/`, validate, 'POST', body)
+}
+
+export async function deleteForumPost(postId: string) {
+  await requestForumApi(`/forums/posts/${encodeURIComponent(postId)}/`, (value): value is null => value === null, 'DELETE')
+}
+
+export async function deleteForumComment(commentId: string) {
+  await requestForumApi(`/forums/comments/${encodeURIComponent(commentId)}/`, (value): value is null => value === null, 'DELETE')
+}
+
+type VoteCounts = { upvotes: number; downvotes: number; user_vote: 1 | -1 | null }
+function isVoteCounts(value: unknown): value is VoteCounts {
+  if (typeof value !== 'object' || value === null) return false
+  const item = value as VoteCounts
+  return Number.isInteger(item.upvotes) && item.upvotes >= 0 && Number.isInteger(item.downvotes) && item.downvotes >= 0 &&
+    (item.user_vote === null || item.user_vote === 1 || item.user_vote === -1)
+}
+
+export function voteForumPost(postId: string, type: 'upvote' | 'downvote') {
+  return requestForumApi(`/forums/posts/${encodeURIComponent(postId)}/vote/`, isVoteCounts, 'POST', { type })
+}
+
+export function voteForumComment(commentId: string, type: 'upvote' | 'downvote') {
+  return requestForumApi(`/forums/comments/${encodeURIComponent(commentId)}/vote/`, isVoteCounts, 'POST', { type })
 }
 
 export async function submitReport(target: ReportTarget, reason: string): Promise<Report> {
