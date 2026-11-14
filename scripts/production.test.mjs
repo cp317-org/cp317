@@ -138,6 +138,59 @@ test('a key incompatible with stored records stops before migrations and release
   });
 });
 
+test('backend recreation checks configuration and stored keys using the same key delivery throughout', () => {
+  for (const fileDelivery of [false, true]) {
+    withFakeDocker(({ root, log, invoke }) => {
+      const key = join(root, 'key');
+      writeFileSync(key, 'private-fixture-key', { mode: 0o400 });
+      const result = invoke(['restart-backend', '--require-ai'], {
+        CP317_KEK_FILE: fileDelivery ? key : '',
+      });
+      assert.equal(result.status, 0, result.stderr);
+      const calls = readFileSync(log, 'utf8').trim().split('\n');
+      assert.equal(calls.length, 4);
+      assert.match(calls[0], /build backend$/);
+      assert.match(calls[1], /run --rm --no-deps backend python manage.py check_release --require-ai$/);
+      assert.match(calls[2], /run --rm --no-deps backend python manage.py check_key_storage$/);
+      assert.match(calls[3], /up -d --no-deps --force-recreate --wait --wait-timeout 180 backend$/);
+      for (const call of calls) {
+        assert.equal(call.includes('compose.secrets.yaml'), fileDelivery);
+      }
+      assert.doesNotMatch(calls.join('\n') + result.stdout + result.stderr, /private-fixture-key|manage.py migrate|pg_dump|\bdown\b/);
+    });
+  }
+});
+
+test('invalid restart configuration leaves the existing application running', () => {
+  withFakeDocker(({ log, invoke }) => {
+    const result = invoke(['restart-backend'], { CP317_TEST_FAIL_PREFLIGHT: '1' });
+    assert.equal(result.status, 23, result.stderr);
+    const calls = readFileSync(log, 'utf8');
+    assert.match(calls, /manage.py check_release/);
+    assert.doesNotMatch(calls, /check_key_storage|up -d|\bdown\b|\bstop\b/);
+  });
+});
+
+test('restart flags cannot skip validation through the management command help option', () => {
+  withFakeDocker(({ root, invoke }) => {
+    for (const args of [['--help'], ['--require-ai', '--help'], ['unexpected']]) {
+      const result = invoke(['restart-backend', ...args]);
+      assert.equal(result.status, 2, result.stderr);
+    }
+    assert.equal(readdirSync(root).includes('docker.log'), false);
+  });
+});
+
+test('an incompatible restart key leaves the existing application running', () => {
+  withFakeDocker(({ log, invoke }) => {
+    const result = invoke(['restart-backend'], { CP317_TEST_FAIL_KEY_CHECK: '1' });
+    assert.equal(result.status, 24, result.stderr);
+    const calls = readFileSync(log, 'utf8');
+    assert.match(calls, /manage.py check_key_storage/);
+    assert.doesNotMatch(calls, /up -d|\bdown\b|\bstop\b|manage.py migrate|pg_dump/);
+  });
+});
+
 test('failed dumps leave no completed or partial backup', () => {
   withFakeDocker(({ backupDir, invoke }) => {
     const result = invoke(['backup'], { CP317_TEST_FAIL_BACKUP: '1' });

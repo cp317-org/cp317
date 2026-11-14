@@ -223,6 +223,8 @@ cp317/
 |   |-- dev.mjs
 |   |-- environment.mjs
 |   |-- environment.test.mjs
+|   |-- local-compose.mjs
+|   |-- local-compose.test.mjs
 |   |-- package-release.py
 |   |-- production.sh
 |   |-- production.test.mjs
@@ -264,6 +266,7 @@ frontend/src/features/: study workspace, communities and discussions.
 frontend/src/shared/api/: shared request handling and backend clients.
 frontend/src/shared/styles/: active design tokens and page styles.
 scripts/production.sh: release, backup and scratch restore verification.
+scripts/local-compose.mjs: consistent local startup, shutdown and backend test targeting.
 scripts/test_production.py: production middleware and historical schema upgrade checks.
 scripts/test-backup.sh: disposable real PostgreSQL backup/restore harness.
 scripts/check-production-config.sh: production Compose and pinned Caddy validation.

@@ -31,15 +31,18 @@ export function useDiscussions(active = true) {
   const postWrites = useRef(new Map<string, number>())
   const commentWrites = useRef(new Map<string, number>())
   const commentRequest = useRef(0)
+  const postRequest = useRef(0)
+  const groupAccessVersion = useRef(new Map<string, number>())
 
   useEffect(() => {
     if (!active) return
     let mounted = true
+    const requestId = ++postRequest.current
     const started = mutation.current
     setLoading(true)
     setError('')
     void listForumPosts().then(items => {
-      if (mounted) {
+      if (mounted && requestId === postRequest.current) {
         const loaded = items.map(mapPost)
         setPosts(current => {
           const newer = current.filter(item => (postWrites.current.get(item.id) ?? 0) > started)
@@ -48,17 +51,27 @@ export function useDiscussions(active = true) {
         })
       }
     }).catch(reason => {
-      if (mounted) setError(reason instanceof Error ? reason.message : 'Could not load discussions.')
+      if (mounted && requestId === postRequest.current) setError(reason instanceof Error ? reason.message : 'Could not load discussions.')
     }).finally(() => {
-      if (mounted) setLoading(false)
+      if (mounted && requestId === postRequest.current) setLoading(false)
     })
     return () => { mounted = false }
   }, [active, revision])
 
   function retry() {
+    postRequest.current += 1
     commentRequest.current += 1
     setCommentsLoading(false)
     setRevision(value => value + 1)
+  }
+
+  function refreshGroupAccess(groupId: string, clearPrivateContent: boolean) {
+    if (clearPrivateContent) {
+      groupAccessVersion.current.set(groupId, (groupAccessVersion.current.get(groupId) ?? 0) + 1)
+      setPosts(current => current.filter(post => post.communityId !== groupId))
+    }
+    setCommentsError('')
+    retry()
   }
 
   function updatePost(id: string, update: (post: Post) => Post) {
@@ -66,12 +79,14 @@ export function useDiscussions(active = true) {
   }
 
   async function createPost(input: PostInput, group?: string) {
+    const accessVersion = groupAccessVersion.current.get(group ?? '') ?? 0
     const saved = await createForumPost({
       title: input.title.trim(), content: input.body.trim(), category: input.category,
       course: input.course.trim(), tags: input.tags,
       ...(group ? { group } : {}),
     })
     const post = mapPost(saved)
+    if (accessVersion !== (groupAccessVersion.current.get(group ?? '') ?? 0)) return post
     postWrites.current.set(post.id, ++mutation.current)
     setError('')
     setPosts(current => [post, ...current.filter(item => item.id !== post.id)])
@@ -109,7 +124,7 @@ export function useDiscussions(active = true) {
   }
 
   return {
-    posts, filter, setFilter, loading, error, retry, createPost,
+    posts, filter, setFilter, loading, error, retry, createPost, refreshGroupAccess,
     respond, loadComments, commentsLoading, commentsError,
   }
 }

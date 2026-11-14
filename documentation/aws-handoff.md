@@ -13,6 +13,7 @@ Start with local review and the checks below. The remaining operator work is to 
 | [`scripts/check-infrastructure.sh`](../scripts/check-infrastructure.sh) | Offline schema/security validation and deliberate unsafe-mutation checks. |
 | [`infra/production.env.example`](../infra/production.env.example) | Required backend configuration names; contains no usable credentials. |
 | [`compose.secrets.yaml`](../compose.secrets.yaml) | Optional backend-only runtime key-file mount, selected by `CP317_KEK_FILE`. |
+| `bash scripts/production.sh restart-backend [--require-ai]` | Checks candidate configuration and stored-key compatibility before recreating only the backend with the selected key source. Requires the existing database to be running. |
 | `python manage.py check_release` | Offline production configuration check; always requires the application encryption key. `--require-ai` also requires a Gemini model. It cannot inspect user-key availability or establish credential validity. |
 | `bash scripts/check-release.sh` | Local checks using disposable databases and services. |
 | `python3 scripts/package-release.py` | Packages clean committed source, frontend build and checksum manifest under `output/release`; does not deploy. |
@@ -138,7 +139,7 @@ sudo env CP317_RELEASE=REVIEWED_SHORT_SHA CP317_ENV_FILE=/etc/cp317/production.e
   CP317_KEK_FILE=/etc/cp317/secrets/local_kek ./scripts/production.sh preflight
 ```
 
-Preflight rejects relative, missing, symlinked or permissive source files before building or touching the database. Use the same `CP317_KEK_FILE` for `deploy`, `backup`, `restore-check` and `status`; an approved server wrapper can export this non-secret path consistently. The source file must remain available for later container recreation. Recreate the backend after an intentional change in delivery method, preserving the exact key value.
+Preflight rejects relative, missing, symlinked or permissive source files before building or touching the database. Use the same `CP317_KEK_FILE` for `deploy`, `restart-backend`, `backup`, `restore-check` and `status`; an approved server wrapper can export this non-secret path consistently, but the tracked wrapper does not persist it. The source file must remain available for later container recreation. After an intentional change in delivery method, preserve the exact key value and use `restart-backend` as shown below. Raw Compose recreation without the overlay drops the key-file mount.
 
 Compose file secrets are runtime bind mounts, not a managed secret vault. Host file ownership/mode determine access; `uid`, `gid` and `mode` entries in Compose do not repair permissions for a file-backed secret. See [Docker secret delivery](https://docs.docker.com/compose/how-tos/use-secrets/) and [file-backed permission limits](https://docs.docker.com/reference/compose-file/services/#secrets). Do not put this key in a Dockerfile, build argument, image layer or frontend build.
 
@@ -174,6 +175,17 @@ sudo env CP317_RELEASE=REVIEWED_SHORT_SHA CP317_ENV_FILE=/etc/cp317/production.e
 Omit `CP317_KEK_FILE` only when deliberately retaining environment-only key delivery. `deploy` repeats preflight before database changes. The offline check always requires a valid encryption key from the selected source, even if AI is not yet enabled. `preflight --require-ai` additionally requires `GEMINI_MODEL`; it cannot check whether a user has saved a usable Gemini key. It catches missing/placeholder configuration and selected-Region/storage mistakes, but does not query the database or prove cloud credentials, a bucket connection or a live provider call. Migration preconditions independently check existing usernames and report targets. Back up before migrations, preserve database/certificate volumes, and use the [release procedure](deployment.md#release-an-update). A frontend push can trigger Amplify automatically, so release a compatible backend first and verify exact frontend/backend commits.
 
 **Existing-key compatibility gate:** after starting the database, `production.sh deploy` runs `python manage.py check_key_storage` with the candidate runtime configuration, before the backup/schema check, migrations or application service update. It reads every existing `UserAPI` record and verifies decryption with that key. A wrong key, corrupt envelope or database error stops deployment; an older schema without the key table is allowed. The command writes no records and prints no keys or decrypted values. Passing offline preflight alone is insufficient: a correctly formatted replacement key can still be incompatible with stored ciphertext. This gate does not rotate or rewrap keys.
+
+For later Gemini settings, credential renewal or key-delivery changes, use the current release's guarded restart with the database already running:
+
+```sh
+cd /srv/cp317/current
+release=$(basename "$(pwd -P)")
+sudo env CP317_RELEASE="$release" CP317_ENV_FILE=/etc/cp317/production.env \
+  CP317_KEK_FILE=/etc/cp317/secrets/local_kek ./scripts/production.sh restart-backend --require-ai
+```
+
+Omit `--require-ai` when AI remains intentionally disabled; omit `CP317_KEK_FILE` only for deliberate environment-only delivery. The command builds and runs offline preflight plus the same read-only stored-key compatibility gate before recreating only the backend. A failed check leaves the existing backend running; it does not migrate the database or automatically undo a later startup failure. Do not replace this command with raw Compose recreation, and never generate a replacement encryption key just to pass preflight.
 
 The corrected `forums/0004_group_visibility_and_tags.py` migrates legacy groups to private. Editing this migration is appropriate only because this branch is unreleased. If any database already applied the earlier public-default `0004`, stop for a reviewed visibility-remediation plan; do not fake or rerun the migration. Record the existing migration state before release.
 

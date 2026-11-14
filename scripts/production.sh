@@ -142,6 +142,15 @@ case ${1:-} in
     preflight)
         preflight "${@:2}"
         ;;
+    restart-backend)
+        if [[ $# -gt 2 || ( $# -eq 2 && $2 != --require-ai ) ]]; then
+            printf 'Usage: %s restart-backend [--require-ai]\n' "$0" >&2
+            exit 2
+        fi
+        preflight "${@:2}"
+        "${compose[@]}" run --rm --no-deps backend python manage.py check_key_storage
+        "${compose[@]}" up -d --no-deps --force-recreate --wait --wait-timeout 180 backend
+        ;;
     deploy)
         preflight
         "${compose[@]}" up -d --wait --wait-timeout 120 db
@@ -165,7 +174,7 @@ case ${1:-} in
         "${compose[@]}" ps
         ;;
     *)
-        printf 'Usage: %s {preflight [--require-ai]|deploy|backup|restore-check /path/to/backup.dump|status}\n' "$0" >&2
+        printf 'Usage: %s {preflight [--require-ai]|restart-backend [--require-ai]|deploy|backup|restore-check /path/to/backup.dump|status}\n' "$0" >&2
         exit 2
         ;;
 esac

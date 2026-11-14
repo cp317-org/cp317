@@ -18,7 +18,7 @@ Sprint 2 runbook updated November 13, 2026. No Sprint 2 cloud deployment was per
 | Server releases | `/srv/cp317/releases/<shortsha>`; never edit an existing release directory |
 | Active release pointer | Resolve `/srv/cp317/current` with `readlink -f /srv/cp317/current`; the target directory name is the active image tag |
 | Server command wrapper | `/usr/local/bin/cp317`; resolves the active release and sets its image tag |
-| Runtime secrets | `/etc/cp317/production.env`, mode `0600`, outside Git |
+| Runtime secrets | `/etc/cp317/production.env`, mode `0600`, outside Git; optional stable key file at `/etc/cp317/secrets/local_kek` |
 | Database backups | `/var/backups/cp317`, directory mode `0700`, dump files mode `0600` |
 | Scheduled database dumps | Daily at `03:15 UTC`; 14-day retention |
 | Lightsail automatic snapshots | Enabled at `07:00 UTC`; seven daily snapshots retained |
@@ -75,6 +75,8 @@ Use [`infra/production.env.example`](../infra/production.env.example) as the lis
 
 Use `sudoedit /etc/cp317/production.env` on the server when changing secrets. Do not print the complete file, source it into shell command history, commit it, or copy local-development credentials into production. SSH access belongs to authorized team members; keep their private SSH keys on their own computers.
 
+The production commands below use the [runtime key-file setup](aws-handoff.md#production-key-delivery). Pass `CP317_KEK_FILE=/etc/cp317/secrets/local_kek` every time so the script retains the secret overlay when it recreates the backend. The installed wrapper does not remember this path. For a deliberately environment-only deployment, omit that variable (and the `compose.secrets.yaml` flag in raw diagnostic commands), retain the matching `LOCAL_KEK_B64` in the private environment file, and leave `LOCAL_KEK_B64_FILE` blank. Keep the exact existing key; changing its delivery method is not key rotation.
+
 ## Release an update
 
 GitHub CI validates the frontend, backend, and local Compose stack. It does not deploy Lightsail. Amplify automatically builds a push to its configured production Git branch, so deploy a compatible backend first and coordinate changes that require both sides.
@@ -102,11 +104,11 @@ GitHub CI validates the frontend, backend, and local Compose stack. It does not 
      sudo tar -xzf "/tmp/cp317-${release}.tar.gz" -C "/srv/cp317/releases/$release"
      cd "/srv/cp317/releases/$release"
      sudo env CP317_RELEASE="$release" CP317_ENV_FILE=/etc/cp317/production.env \
-       ./scripts/production.sh deploy
+       CP317_KEK_FILE=/etc/cp317/secrets/local_kek ./scripts/production.sh deploy
    )
    ```
 
-   Stop if any command fails. The script builds `cp317-backend:<release>`, waits for PostgreSQL, backs up an existing schema, applies migrations, creates the shared cache table, checks production settings, and starts the services with health checks. It aborts on errors and does not automatically roll back migrations.
+   Stop if any command fails. The script builds `cp317-backend:<release>` and checks production configuration, waits for PostgreSQL, verifies that the selected key decrypts all stored user keys, backs up an existing schema, applies migrations, creates the shared cache table, checks production settings, and starts the services with health checks. Invalid configuration or an incompatible key stops before replacing the running backend. It aborts on errors and does not automatically roll back migrations.
 
 4. Verify `https://77-112-174-47.sslip.io/api/health/` returns `{"status":"ok","database":"ok"}`. Update the active pointer only after the backend checks succeed:
 
@@ -119,7 +121,7 @@ GitHub CI validates the frontend, backend, and local Compose stack. It does not 
 The installed `/usr/local/bin/cp317` wrapper, tracked as [`infra/cp317`](../infra/cp317), resolves `/srv/cp317/current`, sets `CP317_RELEASE` to its directory name, and runs that release's script. For routine server commands:
 
 ```sh
-sudo cp317 status
+sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek cp317 status
 ```
 
 Use the release-directory command in step 3 for a **new** deployment; the wrapper still points to the previous release until step 4. For backend logs:
@@ -128,7 +130,8 @@ Use the release-directory command in step 3 for a **new** deployment; the wrappe
 cd /srv/cp317/current
 release=$(basename "$(pwd -P)")
 sudo env CP317_RELEASE="$release" CP317_ENV_FILE=/etc/cp317/production.env \
-  docker compose --env-file /etc/cp317/production.env -f compose.production.yaml \
+  CP317_KEK_FILE=/etc/cp317/secrets/local_kek \
+  docker compose --env-file /etc/cp317/production.env -f compose.production.yaml -f compose.secrets.yaml \
   logs --tail 100 backend
 ```
 
@@ -142,7 +145,8 @@ Startup does not create a default admin. An authorized operator can create one i
 cd /srv/cp317/current
 release=$(basename "$(pwd -P)")
 sudo env CP317_RELEASE="$release" CP317_ENV_FILE=/etc/cp317/production.env \
-  docker compose --env-file /etc/cp317/production.env -f compose.production.yaml \
+  CP317_KEK_FILE=/etc/cp317/secrets/local_kek \
+  docker compose --env-file /etc/cp317/production.env -f compose.production.yaml -f compose.secrets.yaml \
   exec backend python manage.py createsuperuser
 ```
 
@@ -187,14 +191,14 @@ Real AI calls were disabled during API acceptance (`AI=0`); saved-quiz verificat
 On the server:
 
 ```sh
-sudo cp317 backup
+sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek cp317 backup
 ```
 
 The command prints only the resulting custom-format dump path. To verify a dump created by this deployment, copy that path into the following command:
 
 ```sh
 backup_file=/var/backups/cp317/COPY-THE-BACKUP-FILENAME.dump
-sudo cp317 restore-check "$backup_file"
+sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek cp317 restore-check "$backup_file"
 ```
 
 `restore-check` restores into a distinct `cp317_restorecheck_...` database, compares every public table's restored content and sequence values against the dump's own snapshot, then removes the scratch database. It never replaces the production database. The Sprint 2 implementation fingerprints row content independently of row order, so equal row counts cannot conceal changed values. Local tests cover added tables, multiline notes, concurrent source changes after backup, file permissions, failed restores, and scratch cleanup. The older live server count-only restore-check passed with `3` users, `1` note, and `1` quiz, and removed its scratch database.
@@ -217,7 +221,16 @@ The release procedure must preserve database and certificate volumes. Do not use
 
 ## Application rollback
 
-Before deployment, record the previous release directory, image tag, and database backup. If the new schema is still compatible with the previous application, return to that release directory and use its `CP317_RELEASE` value with `docker compose ... up -d --no-build --wait`; check health and sign-in before moving `/srv/cp317/current` back. Coordinate the frontend rollback to a compatible successful build or reviewed revert. The initial `678c1f1` → `d2f01a1` → `678c1f1` server switch was tested with persisted note/quiz verification; both releases used the same application code and compatible schema.
+Before deployment, record the previous release directory, image tag, and database backup. Confirm the new schema is still compatible with the previous application and its key-delivery method. For a reviewed previous release that includes the guarded `restart-backend` command, rebuild and check that candidate before replacing only the backend:
+
+```sh
+previous_release=REVIEWED_PREVIOUS_SHORT_SHA
+cd "/srv/cp317/releases/$previous_release"
+sudo env CP317_RELEASE="$previous_release" CP317_ENV_FILE=/etc/cp317/production.env \
+  CP317_KEK_FILE=/etc/cp317/secrets/local_kek ./scripts/production.sh restart-backend
+```
+
+The database must already be running. This command checks configuration and stored-key decryption before recreation; it does not migrate or restore the database. If the previous release predates this command or cannot read the current key source/schema, stop for a reviewed recovery plan instead of bypassing the checks with raw Compose. Check health and sign-in before moving `/srv/cp317/current` back. Coordinate the frontend rollback to a compatible successful build or reviewed revert. The initial `678c1f1` → `d2f01a1` → `678c1f1` server switch was tested with persisted note/quiz verification; both releases used the same application code and compatible schema.
 
 Changing an image does not reverse a database migration. If compatibility is uncertain, stop and prepare a recovery plan using the backup and migration history; do not improvise a production restore or erase the volume. A restoration may discard writes made after its backup. Automatic rollback is not implemented.
 
@@ -232,17 +245,18 @@ GEMINI_MODEL=<model ID available to that key>
 
 Choose a model available to the key in [Google's model list](https://ai.google.dev/gemini-api/docs/models) or AI Studio. A key alone is insufficient. Keep both settings server-side; never put the key in `VITE_*`, frontend source, Amplify build variables, commits, or issue comments. Follow [Google's API-key guidance](https://ai.google.dev/gemini-api/docs/api-key) and set provider quotas appropriate to the project.
 
-For production, edit `/etc/cp317/production.env` privately, retain mode `0600`, and recreate only the backend using the current release:
+For production, edit `/etc/cp317/production.env` privately, retain mode `0600`, and use the current release's guarded backend restart. Keep the database running and use the same stable key source:
 
 ```sh
 cd /srv/cp317/current
 release=$(basename "$(pwd -P)")
 sudo env CP317_RELEASE="$release" CP317_ENV_FILE=/etc/cp317/production.env \
-  docker compose --env-file /etc/cp317/production.env -f compose.production.yaml \
-  up -d --no-deps --force-recreate --wait --wait-timeout 180 backend
+  CP317_KEK_FILE=/etc/cp317/secrets/local_kek ./scripts/production.sh restart-backend --require-ai
 ```
 
-No frontend rebuild is needed for these backend-only values. For local development, use the ignored repository-root `.env` beside `compose.yaml`, then run `docker compose up -d --force-recreate backend`.
+The command builds the candidate image, checks configuration (including the model), and verifies stored-key decryption before recreating only the backend with the same Compose overlay. Failed checks leave the existing backend running. It does not prove provider access or automatically roll back a later startup failure. Use `restart-backend` without `--require-ai` for configuration changes when AI remains intentionally disabled. Do not use raw `docker compose up` for production backend recreation.
+
+No frontend rebuild is needed for these backend-only values. For local development, edit the ignored repository-root `.env` beside `compose.yaml`, stop the running development command with `Ctrl+C`, then restart `npm run dev` so the local Docker/project checks still run.
 
 Verify with a short, non-sensitive note: sign in, request an explanation and follow-up, generate a quiz, save it, then sign out/in and reopen the note and quiz. Check correctness manually and confirm second-user isolation. Measure actual response times through Amplify. The application bounds provider work with `GEMINI_TIMEOUT_SECONDS` (60 seconds by default, at most 120), disables automatic provider retries, and permits two concurrent AI operations per process. Gunicorn has four threads and a 180-second worker timeout. Measure the Amplify/proxy request limit separately; local tests do not establish it. Record real-provider evidence separately from mocked tests and from the core-app deployment.
 

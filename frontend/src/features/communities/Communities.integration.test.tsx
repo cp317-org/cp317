@@ -76,3 +76,61 @@ it('uses server capabilities so staff can read and post in a private group witho
   expect(screen.getByLabelText('Your response')).toBeEnabled()
   await waitFor(() => expect(screen.getByLabelText(/Share a Markdown/)).toBeEnabled())
 })
+
+it('clears private discussions when leaving from a community card before the follow-up group read finishes', async () => {
+  const memberGroup = { ...group, role: 'moderator' as const, owner_username: 'alice' }
+  const post = { id: '22222222-2222-4222-8222-222222222222', title: 'Private cached post', content: 'Private cached content', category: 'General Discussion', course: '', tags: [], owner_username: 'alice', group: group.id, group_name: group.name, is_removed: false, comment_count: 0, replies: [], created_at: group.created_at, updated_at: group.created_at }
+  const report = { id: '33333333-3333-4333-8333-333333333333', reporter: '2', reporter_username: 'bob', forum: post.id, comment: null, reason: 'Spam', is_resolved: false, created_at: group.created_at, target_kind: 'post', target_title: post.title, target_content: post.content, group: group.id }
+  let left = false
+  let finishGroups!: (value: Response) => void
+  const fetch = vi.fn(async (url: string, options: RequestInit) => {
+    if (url.endsWith('/membership/') && options.method === 'DELETE') { left = true; return new Response(null, { status: 204 }) }
+    if (url.endsWith('/groups/')) return left ? new Promise<Response>(resolve => { finishGroups = resolve }) : json([memberGroup])
+    if (url.endsWith('/posts/')) return json(left ? [] : [post])
+    if (url.endsWith('/reports/')) return json(left ? [] : [report])
+    return json([])
+  })
+  vi.stubGlobal('fetch', fetch)
+  const view = render(<CollaborationRoutes section="communities" username="bob" />)
+  await screen.findByRole('button', { name: group.name })
+  fireEvent.click(screen.getByRole('button', { name: 'Review reports' }))
+  await screen.findByText(post.content)
+  fireEvent.click(screen.getByRole('button', { name: 'Leave community' }))
+  await waitFor(() => expect(screen.queryByText(post.content)).not.toBeInTheDocument())
+  expect(screen.queryByRole('button', { name: group.name })).not.toBeInTheDocument()
+  view.rerender(<CollaborationRoutes section="discussions" username="bob" />)
+  expect(screen.queryByText(post.content)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: post.title })).not.toBeInTheDocument()
+  await act(async () => finishGroups(json({ detail: 'Retry later.' }, 503)))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Retry later.')
+  expect(screen.queryByText(post.content)).not.toBeInTheDocument()
+})
+
+it('does not restore a departed private group from a read started before leaving', async () => {
+  let reads = 0
+  let finishOldRead!: (value: Response) => void
+  let finishCurrentRead!: (value: Response) => void
+  const memberGroup = { ...group, role: 'member' as const }
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/membership/')) return new Response(null, { status: 204 })
+    if (++reads === 1) return json([memberGroup])
+    return new Promise<Response>(resolve => {
+      if (reads === 2) finishOldRead = resolve
+      else finishCurrentRead = resolve
+    })
+  }))
+  const changed = vi.fn()
+  const { result } = renderHook(() => useCommunities(true, changed))
+  await waitFor(() => expect(result.current.communities).toEqual([memberGroup]))
+  act(() => result.current.retry())
+  await waitFor(() => expect(reads).toBe(2))
+  let leaving!: Promise<boolean>
+  act(() => { leaving = result.current.toggleMembership(group.id) })
+  await waitFor(() => expect(reads).toBe(3))
+  expect(changed).toHaveBeenCalledWith(memberGroup)
+  expect(result.current.communities).toEqual([])
+  await act(async () => finishOldRead(json([memberGroup])))
+  expect(result.current.communities).toEqual([])
+  await act(async () => { finishCurrentRead(json([])); await leaving })
+  expect(result.current.communities).toEqual([])
+})

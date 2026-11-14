@@ -11,8 +11,12 @@ type Props = { active?: boolean; section: 'discussions' | 'communities'; usernam
 export function CollaborationRoutes({ section, username, active = true }: Props) {
   const Heading = active ? 'h1' : 'h2'
   const discussions = useDiscussions(active)
-  const communities = useCommunities(active)
   const [reviewing, setReviewing] = useState(false)
+  const communities = useCommunities(active, group => {
+    const leavingPrivateGroup = group.visibility === 'private' && group.joined
+    discussions.refreshGroupAccess(group.id, leavingPrivateGroup)
+    if (leavingPrivateGroup) setReviewing(false)
+  })
   const [moderationRevision, setModerationRevision] = useState(0)
   const [modalGroupId, setModalGroupId] = useState<string | undefined>()
   const [selectedPost, setSelectedPost] = useState('')
@@ -76,7 +80,7 @@ export function CollaborationRoutes({ section, username, active = true }: Props)
     }}>← Back to {post && community ? community.name : section}</Button>}
 
     {post ? <DiscussionPage post={post} community={communities.communities.find(item => item.id === post.communityId)} model={discussions} openCommunity={openCommunity} currentUsername={username} refreshVersion={moderationRevision} />
-      : community ? <CommunityPage community={community} busy={communities.busy} changed={communities.retry} join={() => { void communities.toggleMembership(community.id).then(changed => { if (changed) discussions.retry() }) }}>{feed}</CommunityPage>
+      : community ? <CommunityPage community={community} busy={communities.busy} changed={communities.retry} join={() => { void communities.toggleMembership(community.id) }}>{feed}</CommunityPage>
         : section === 'communities' ? <CommunitiesPage model={communities} search={search} onSearch={setSearch} openCommunity={openCommunity} />
           : feed}
 

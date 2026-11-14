@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { SharedResources } from './SharedResources'
 const id = '11111111-1111-4111-8111-111111111111'
@@ -9,7 +9,7 @@ it('keeps a failed upload selected and supports retry, download, and reporting',
   let submissions = 0
   const fetch = vi.fn(async (_url: string, options: RequestInit) => {
     if (options.method === 'POST') return ++submissions === 1 ? json({ detail: 'Storage unavailable' }, 503) : json(resource, 201)
-    return json([])
+    return json(submissions > 1 ? [resource] : [])
   })
   vi.stubGlobal('fetch', fetch)
   render(<SharedResources forum={id} canUpload username="alice" />)
@@ -32,4 +32,26 @@ it('offers no upload to non-members reading a public group', async () => {
   render(<SharedResources forum={id} canUpload={false} />)
   await screen.findByRole('link', { name: 'notes.md' })
   expect(screen.queryByLabelText(/Share a Markdown/)).not.toBeInTheDocument()
+})
+
+it('keeps a confirmed upload when a pre-upload moderation refresh arrives afterward', async () => {
+  let reads = 0
+  let finishUpload!: (value: Response) => void
+  let finishRefresh!: (value: Response) => void
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, options: RequestInit) => {
+    if (options.method === 'POST') return new Promise<Response>(resolve => { finishUpload = resolve })
+    if (++reads === 1) return json([])
+    if (reads === 2) return new Promise<Response>(resolve => { finishRefresh = resolve })
+    return json([resource])
+  }))
+  const view = render(<SharedResources forum={id} canUpload refreshVersion={0} />)
+  await screen.findByText('No shared files yet.')
+  fireEvent.change(screen.getByLabelText(/Share a Markdown/), { target: { files: [new File(['# Notes'], 'notes.md')] } })
+  fireEvent.click(screen.getByRole('button', { name: 'Upload file' }))
+  view.rerender(<SharedResources forum={id} canUpload refreshVersion={1} />)
+  await act(async () => finishUpload(json(resource, 201)))
+  await screen.findByRole('link', { name: resource.name })
+  await act(async () => finishRefresh(json([])))
+  expect(screen.getByRole('link', { name: resource.name })).toBeInTheDocument()
+  expect(screen.getByLabelText(/Share a Markdown/)).toHaveValue('')
 })

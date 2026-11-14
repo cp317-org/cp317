@@ -312,7 +312,7 @@ Browser API workspace
     └── Check connection / Retry connection only when clicked
 ```
 
-The local startup-check container exits after readiness. Production Compose separately has recurring container health checks. The public `/api/health/` endpoint also remains available for voluntary diagnostics. PostgreSQL retains its internal container readiness probe; it does not generate API access-log traffic. The browser result is a last-check snapshot, not continuous monitoring. Recreate the startup-check service after a failed startup with `docker compose up --force-recreate backend-ready frontend`.
+The local startup-check container exits after readiness. Production Compose separately has recurring container health checks. The public `/api/health/` endpoint also remains available for voluntary diagnostics. PostgreSQL retains its internal container readiness probe; it does not generate API access-log traffic. The browser result is a last-check snapshot, not continuous monitoring. After a failed startup, stop the running development command, run `npm run dev:down`, then `npm run dev` to recreate the local services through the guarded project selection. Database volumes are retained.
 
 ### Current review map and teammate handoff
 

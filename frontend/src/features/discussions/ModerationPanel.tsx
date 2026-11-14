@@ -18,7 +18,7 @@ export function ModerationPanel({ changed }: { changed: () => void }) {
     return () => { current = false }
   }, [revision])
   async function review(id: string, action: 'remove' | 'dismiss') {
-    if (busy) return
+    if (busy || loading) return
     setBusy(id); setError('')
     try {
       await moderateReport(id, action)
@@ -40,8 +40,8 @@ export function ModerationPanel({ changed }: { changed: () => void }) {
       {report.resource && !report.target_is_removed && <p><a target="_blank" rel="noopener noreferrer" href={`/api/resources/${encodeURIComponent(report.resource)}/download/`}>Download reported file</a></p>}
       <p><strong>Reason:</strong> {report.reason}</p><p className="text-muted">Reported by {report.reporter_username}</p>
       <div className="community-actions">
-        <Button disabled={!!busy} onClick={() => void review(report.id, 'remove')}>Remove content</Button>
-        <Button disabled={!!busy} onClick={() => void review(report.id, 'dismiss')}>Dismiss report</Button>
+        <Button disabled={loading || !!busy} onClick={() => void review(report.id, 'remove')}>Remove content</Button>
+        <Button disabled={loading || !!busy} onClick={() => void review(report.id, 'dismiss')}>Dismiss report</Button>
       </div>
     </article>)}
   </section>

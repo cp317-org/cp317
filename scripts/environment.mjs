@@ -5,6 +5,14 @@ import { join } from 'node:path';
 
 export class LocalEnvironmentError extends Error {}
 
+export function requireLocalEnvironment(root) {
+  try {
+    if (!lstatSync(join(root, '.env')).isFile()) throw new Error();
+  } catch {
+    throw new LocalEnvironmentError('A regular local .env is required. Restore its original configuration or use npm run dev for a fresh setup; stop and test commands never create it.');
+  }
+}
+
 export function localDockerOptions(root, { spawn = spawnSync, env = process.env } = {}) {
   const project = env.COMPOSE_PROJECT_NAME || 'cp317';
   if (!/^[a-z0-9][a-z0-9_-]*$/.test(project)) throw new LocalEnvironmentError('Use a valid local COMPOSE_PROJECT_NAME. No configuration changed.');
