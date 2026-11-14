@@ -4,7 +4,7 @@ CP317 web application for Markdown notes, AI study support, practice quizzes, co
 
 This project uses React, Vite, and TypeScript for the frontend; Django 5.2 and Django REST Framework for the backend; and PostgreSQL for data. The application supports account registration and sign-in, private notes and saved quizzes, persistent public/private communities, memberships, threaded discussions, reporting and moderation, and Markdown/PDF resource sharing. Gemini chat and quiz services run on the backend with validation, deadlines, and capacity limits.
 
-An earlier core release is [deployed on AWS](https://production.d3j5now5dnu5kv.amplifyapp.com). The Sprint 2 changes are under review in [PR #13](https://github.com/cp317-org/cp317/pull/13); the live link does not establish that those features are deployed. See [Sprint 2 readiness](documentation/sprint-2-readiness.md) for code evidence, validation, and the remaining cloud checks.
+An earlier core release is [deployed on AWS](https://production.d3j5now5dnu5kv.amplifyapp.com). The Sprint 2 changes from [PR #13](https://github.com/cp317-org/cp317/pull/13) are merged into `develop` at `4795c45`. Deployment and hosted acceptance are tracked separately in the [Sprint 2 acceptance record](documentation/sprint-2-acceptance.md); the live link alone does not establish which release is running. See [Sprint 2 readiness](documentation/sprint-2-readiness.md) for the implementation review and retained test evidence.
 
 ## Try the frontend MVP
 
@@ -25,17 +25,27 @@ The frontend adds `react-markdown` to render Markdown safely without injecting H
 
 Install **Node.js 24** and **Docker with Compose v2**. Keep Docker running. Node packages and containers are installed locally; no VPS is needed to develop.
 
-Clone the repository and start the Sprint 2 review branch. After PR #13 is merged, use the updated `develop` branch:
+Clone the repository and switch to `develop`, the team's current integration branch. `main` records reviewed release candidates and may contain an older version:
 
 ```sh
 git clone https://github.com/cp317-org/cp317.git
 cd cp317
-git switch feature/sprint-2-readiness
+git switch develop
 npm ci
 npm run dev
 ```
 
 Use the actual cloned directory name if it differs from `cp317`.
+
+For an existing clone, first check `git status -sb` and preserve any uncommitted work. With a clean working tree, update the shared version:
+
+```sh
+git fetch origin
+git switch develop
+git pull --ff-only origin develop
+```
+
+`git pull` updates the current branch; it does not switch branches. If the fast-forward fails, inspect the local commits with a teammate before merging or rebasing. Keep the existing `.env`, matching encryption key and database volume.
 
 The first start builds the containers, installs their dependencies, and creates an ignored `.env` from `.env.example` with random local Django and API-key encryption secrets. Later starts reuse them without changing existing configuration. Keep `.env` private; commit changes to `.env.example` when the team needs a new setting.
 

@@ -8,7 +8,7 @@ import type { WorkspaceModel } from './useWorkspace'
 export function NoteLibrary({ model, mode }: { model: WorkspaceModel; mode: Mode }) {
   const { libraryOpen, view, notes, quizzes, setView, setSearch, search, saving, notesLoading, openNote, quizzesLoading, notesError, quizzesError, reload, filteredNotes, draft, filteredQuizzes, selectedQuiz, setSelectedQuiz, setLibraryOpen, term } = model
   return (
-        <aside id="note-library" className={`library${libraryOpen ? ' is-open' : ''}`} aria-label="Your library">
+        <aside id="note-library" tabIndex={-1} className={`library${libraryOpen ? ' is-open' : ''}`} aria-label="Your library">
           <div className="section-heading"><h2>Library</h2><span className="text-muted">{view === 'notes' ? `${notes.length} ${notes.length === 1 ? 'note' : 'notes'}` : `${quizzes.length} ${quizzes.length === 1 ? 'quiz' : 'quizzes'}`}</span></div>
           <div className="library-tabs" aria-label="Library view">
             <button type="button" aria-pressed={view === 'notes'} onClick={() => { setView('notes'); setSearch('') }}>Notes</button>
