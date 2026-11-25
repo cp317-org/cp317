@@ -9,7 +9,9 @@ export function useWorkspace(mode: Mode, onSignOut?: () => Promise<void>) {
   const client = useMemo(() => createStudyClient(mode), [mode])
   const [notes, setNotes] = useState<Note[]>([])
   const [quizzes, setQuizzes] = useState<Quiz[]>([])
-  const [draft, setDraft] = useState<NoteInput>(blankNote)
+  const [openTabs, setOpenTabs] = useState<{ key: string; note: NoteInput }[]>([{ key: 'new-0', note: blankNote }])
+  const [activeTab, setActiveTab] = useState('new-0')
+  const draft = openTabs.find(tab => tab.key === activeTab)?.note ?? blankNote
   const [view, setView] = useState<'notes' | 'quizzes'>('notes')
   const [selectedQuiz, setSelectedQuiz] = useState<string | null>(null)
   const [search, setSearch] = useState('')
@@ -41,7 +43,10 @@ export function useWorkspace(mode: Mode, onSignOut?: () => Promise<void>) {
     void client.listNotes().then(items => {
       if (!active) return
       setNotes(items)
-      setDraft(items[0] ?? blankNote)
+      const first = items[0] ?? blankNote
+      const key = first.id ?? 'new-0'
+      setOpenTabs([{ key, note: first }])
+      setActiveTab(key)
     }).catch(error => { if (active) setNotesError(errorMessage(error)) })
       .finally(() => { if (active) setNotesLoading(false) })
     void client.listQuizzes().then(items => {
@@ -65,10 +70,17 @@ export function useWorkspace(mode: Mode, onSignOut?: () => Promise<void>) {
   }
 
   function openNote(note: NoteInput) {
-    if (note.id === draft.id && note.id) { setView('notes'); setLibraryOpen(false); return }
-    if (!canLeave()) return
+    const existing = note.id ? openTabs.find(tab => tab.key === note.id) : undefined
+    if (!note.id) {
+      const key = `new-${Date.now()}`
+      setOpenTabs(current => [...current, { key, note: blankNote }])
+      setActiveTab(key)
+    } else if (existing) setActiveTab(existing.key)
+    else {
+      setOpenTabs(current => [...current, { key: note.id!, note }])
+      setActiveTab(note.id)
+    }
     setLibraryOpen(false)
-    setDraft(note)
     setView('notes')
     setPreview(false)
     setSaveStatus('')
@@ -76,7 +88,7 @@ export function useWorkspace(mode: Mode, onSignOut?: () => Promise<void>) {
   }
 
   function editNote(changes: Partial<NoteInput>) {
-    setDraft(current => ({ ...current, ...changes }))
+    setOpenTabs(current => current.map(tab => tab.key === activeTab ? { ...tab, note: { ...tab.note, ...changes } } : tab))
     setSaveStatus('')
     setSaveError('')
   }
@@ -88,7 +100,8 @@ export function useWorkspace(mode: Mode, onSignOut?: () => Promise<void>) {
     try {
       const note = await client.saveNote({ ...draft, title: draft.title.trim() })
       setNotes(current => [note, ...current.filter(item => item.id !== note.id)])
-      setDraft(note)
+      setOpenTabs(current => current.map(tab => tab.key === activeTab ? { key: note.id, note } : tab))
+      setActiveTab(note.id)
       setSaveStatus(mode === 'demo' ? 'Saved in this browser.' : 'Saved to your account.')
     } catch (error) { setSaveError(errorMessage(error)) }
     finally { setSaving(false) }
@@ -120,7 +133,7 @@ export function useWorkspace(mode: Mode, onSignOut?: () => Promise<void>) {
   const words = draft.content.trim() ? draft.content.trim().split(/\s+/).length : 0
 
   return {
-    client, notes, quizzes, draft, view, setView, selectedQuiz, setSelectedQuiz,
+    client, notes, quizzes, draft, openTabs, activeTab, setActiveTab, view, setView, selectedQuiz, setSelectedQuiz,
     search, setSearch, preview, setPreview, notesLoading, quizzesLoading,
     notesError, quizzesError, saveError, logoutError, saveStatus, saving, libraryOpen,
     setLibraryOpen, savedNote, dirty, activeQuiz, canLeave, openNote, editNote,

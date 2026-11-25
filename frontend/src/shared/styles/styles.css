@@ -47,8 +47,14 @@ svg { flex-shrink: 0; }
 .mode-banner { display: flex; align-items: center; gap: var(--space-2); padding: 10px 28px; background: var(--ground); color: var(--muted); font-size: var(--font-small); }
 /* At 1440px: 48px gutters + 248px library + 784px editor + 320px tools
    + 40px gaps = 1440px. The library folds below 1100px. */
-.workspace { display: grid; grid-template-columns: 248px minmax(0, 1fr) 320px; gap: var(--space-5); padding: 12px 24px 24px; min-height: calc(100svh - 126px); align-items: stretch; }
+.workspace { display: grid; grid-template-columns: minmax(180px, var(--library-width, 248px)) 10px minmax(320px, 1fr) 10px minmax(240px, var(--study-width, 320px)); gap: 12px; padding: 12px 24px 24px; min-height: calc(100svh - 126px); align-items: stretch; }
 .workspace > * { min-width: 0; }
+.pane-resizer { position: relative; z-index: 2; cursor: col-resize; touch-action: none; }
+.pane-resizer::after { content: ''; position: absolute; inset: 0 4px; border-radius: 5px; background: transparent; transition: background var(--transition); }
+.pane-resizer:hover::after, .pane-resizer:focus-visible::after { background: var(--accent-border); }
+.note-tabs { display: flex; gap: 4px; overflow-x: auto; padding: 8px 20px 0; border-bottom: 1px solid var(--rule); }
+.note-tabs button { flex: 0 0 auto; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 8px 12px; border: 1px solid transparent; border-bottom: 0; border-radius: var(--radius-button) var(--radius-button) 0 0; background: transparent; color: var(--muted); }
+.note-tabs button[aria-selected='true'] { border-color: var(--line); background: var(--ground); color: var(--ink); }
 .library { display: flex; flex-direction: column; padding: 20px 8px 16px; background: transparent; }
 .section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); margin-bottom: 20px; padding-inline: 8px; }
 .section-heading h2 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -.3px; }
@@ -199,6 +205,7 @@ input:disabled, textarea:disabled, select:disabled { background: var(--sidebar);
 .button.quiet:disabled { background: transparent; border-color: transparent; }
 @media (max-width: 1100px) {
   .workspace { grid-template-columns: minmax(0, 1fr) 300px; padding: 12px 20px 20px; gap: var(--space-4); }
+  .pane-resizer { display: none; }
   .library { display: none; }
   .library.is-open { display: flex; grid-column: 1 / -1; padding: var(--space-5); background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-panel); }
   .library.is-open .library-list { max-height: 32svh; }
@@ -233,6 +240,7 @@ input:disabled, textarea:disabled, select:disabled { background: var(--sidebar);
   .mode-control select { max-width: 144px; height: 40px; font-size: var(--font-small); }
   .mode-banner { padding: 10px 16px; line-height: 1.6; }
   .workspace { padding: 8px 12px 20px; gap: var(--space-4); }
+  .note-tabs { padding-inline: 16px; }
   .button, .library-tabs button, .study-tabs button, .editor-tabs button { min-height: 44px; }
   .editor-header { padding: 16px 20px; flex-wrap: wrap; }
   .editor-header .editor-actions { gap: 6px; }

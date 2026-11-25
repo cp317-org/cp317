@@ -6,7 +6,7 @@ import { QuizView } from './QuizView'
 import type { WorkspaceModel } from './useWorkspace'
 
 export function NoteEditor({ model, active }: { model: WorkspaceModel; active: boolean }) {
-  const { view, libraryOpen, setLibraryOpen, saving, notesLoading, dirty, draft, saveNote, savedNote, editNote, preview, setPreview, saveError, saveStatus, words, activeQuiz, setView } = model
+  const { view, libraryOpen, setLibraryOpen, saving, notesLoading, dirty, draft, openTabs, activeTab, setActiveTab, saveNote, savedNote, editNote, preview, setPreview, saveError, saveStatus, words, activeQuiz, setView } = model
   return (
         <main id={active ? 'main' : undefined} className="editor-panel" tabIndex={-1}>
           <header className="editor-header">
@@ -20,6 +20,9 @@ export function NoteEditor({ model, active }: { model: WorkspaceModel; active: b
             </div>
           </header>
           {view === 'notes' ? <>
+            <div className="note-tabs" role="tablist" aria-label="Open notes">
+              {openTabs.map(tab => <button key={tab.key} type="button" role="tab" aria-selected={tab.key === activeTab} onClick={() => setActiveTab(tab.key)} title={tab.note.title || 'Untitled note'}>{tab.note.title || 'Untitled note'}{tab.key === activeTab && dirty ? ' •' : ''}</button>)}
+            </div>
             <div className="note-heading">
               <label className="sr-only" htmlFor="note-title">Note title</label>
               <input id="note-title" className="note-title" value={draft.title} disabled={saving || notesLoading} maxLength={200} placeholder="Untitled note" onChange={event => editNote({ title: event.target.value })} />
