@@ -27,7 +27,8 @@ export function WorkspacePage({ model, mode, active, onAccountVideos }: { model:
   return <div className="workspace" hidden={!active}>
     <NoteLibrary model={model} mode={mode} videos={videos} />
     {view === 'videos' ? <VideoWorkspace mode={mode} model={model} library={videos} active={active} onAccountVideos={onAccountVideos} /> : <NoteEditor model={model} active={active} />}
-    <StudyPanel hidden={view !== 'notes'} key={`${savedNote?.id ?? 'new'}:${savedNote?.updated_at ?? ''}`} client={client} note={savedNote} ready={Boolean(savedNote) && !dirty && !saving} mode={mode} onOpenVideo={mode === 'demo' ? onAccountVideos : () => model.openVideo(null, savedNote?.id)} onSaveQuiz={saveQuiz} />
-    {view === 'quizzes' && <aside className="study-panel" aria-label="Practice guide"><div className="study-heading"><h2>Review your understanding</h2><p>Answer every question, then check the explanations.</p></div><div className="study-content"><p className="panel-hint">This is practice. Your score is not saved.</p><Button className="button secondary" onClick={() => setView('notes')}>← Back to your notes</Button></div></aside>}
+    <StudyPanel hidden={view !== 'notes'} key={`${savedNote?.id ?? 'new'}:${savedNote?.updated_at ?? ''}`} client={client} note={savedNote} ready={Boolean(savedNote) && !dirty && !saving} mode={mode} onOpenVideo={mode === 'demo' ? onAccountVideos : () => model.openVideo(null, savedNote?.id)} onSaveQuiz={saveQuiz}
+      onOpenSavedQuiz={id => { model.setSelectedQuiz(id); setView('quizzes'); model.setLibraryOpen(false); document.getElementById('main')?.focus() }} />
+    {view === 'quizzes' && <aside className="study-panel" aria-label="Practice guide"><div className="study-heading"><h2>Review your understanding</h2><p>Answer every question, then check the explanations.</p></div><div className="study-content"><p className="panel-hint">{mode === 'demo' ? 'Attempts are saved in this browser.' : 'Attempts are saved to your account.'}</p><Button className="button secondary" onClick={() => setView('notes')}>← Back to your notes</Button></div></aside>}
   </div>
 }

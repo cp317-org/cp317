@@ -5,7 +5,7 @@ import { Markdown } from '../../shared/components/Markdown'
 import { QuizView } from './QuizView'
 import { Icon } from '../../shared/components/Icon'
 
-type Props = { client: StudyClient; note: Note | undefined; ready: boolean; mode: Mode; hidden: boolean; onSaveQuiz: (draft: QuizDraft) => Promise<Quiz>; onOpenVideo?: () => void }
+type Props = { client: StudyClient; note: Note | undefined; ready: boolean; mode: Mode; hidden: boolean; onSaveQuiz: (draft: QuizDraft) => Promise<Quiz>; onOpenSavedQuiz: (id: string) => void; onOpenVideo?: () => void }
 const messageOf = (error: unknown) => error instanceof Error ? error.message : 'Please try again.'
 const elapsedLabel = (ms: number) => {
   const seconds = Math.floor(ms / 1000)
@@ -14,7 +14,7 @@ const elapsedLabel = (ms: number) => {
   return minutes > 0 ? `${minutes}m ${String(rest).padStart(2, '0')}s` : `${seconds}s`
 }
 
-export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz, onOpenVideo }: Props) {
+export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz, onOpenSavedQuiz, onOpenVideo }: Props) {
   const [tab, setTab] = useState<'chat' | 'quiz' | 'video'>('chat')
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [prompt, setPrompt] = useState('')
@@ -25,7 +25,7 @@ export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz, onOp
   const [quizVersion, setQuizVersion] = useState(0)
   const [quizBusy, setQuizBusy] = useState(false)
   const [quizSaving, setQuizSaving] = useState(false)
-  const [quizSaved, setQuizSaved] = useState(false)
+  const [savedQuizId, setSavedQuizId] = useState<string | null>(null)
   const [quizError, setQuizError] = useState('')
   const active = useRef(true)
   useEffect(() => { active.current = true; return () => { active.current = false } }, [])
@@ -58,16 +58,16 @@ export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz, onOp
     setQuizError('')
     try {
       const result = await client.generateQuiz(note)
-      if (active.current) { setQuiz(result); setQuizVersion(version => version + 1); setQuizSaved(false) }
+      if (active.current) { setQuiz(result); setQuizVersion(version => version + 1); setSavedQuizId(null) }
     } catch (error) { if (active.current) setQuizError(messageOf(error)) }
     finally { if (active.current) setQuizBusy(false) }
   }
 
   async function save() {
-    if (!quiz || quizSaving || quizSaved) return
+    if (!quiz || quizSaving || savedQuizId) return
     setQuizSaving(true)
     setQuizError('')
-    try { await onSaveQuiz(quiz); if (active.current) setQuizSaved(true) }
+    try { const saved = await onSaveQuiz(quiz); if (active.current) setSavedQuizId(saved.id) }
     catch (error) { if (active.current) setQuizError(messageOf(error)) }
     finally { if (active.current) setQuizSaving(false) }
   }
@@ -106,13 +106,16 @@ export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz, onOp
           <Button className="button primary" disabled={!ready} onClick={onOpenVideo}>Create a video</Button>
         </>}
       </div> : <>
-        <div className="quiz-intro"><h3>Practice this note.</h3><p>Create a short multiple-choice quiz, then save it for another study session.</p></div>
+        <div className="quiz-intro"><h3>Practice this note.</h3><p>Generate a quiz from your note. Save it to keep scores and retry missed questions.</p></div>
         <Button className="button primary" disabled={!ready || quizBusy || quizSaving} onClick={() => void generate()}>{quizBusy ? 'Generating quiz…' : quiz ? 'Generate another quiz' : 'Generate quiz'}</Button>
         <p className="sr-only" aria-live="polite" aria-atomic="true" role={quizBusy || quizSaving ? 'status' : undefined}>{quizBusy ? 'Generating quiz…' : quizSaving ? 'Saving quiz…' : ''}</p>
         {quizError && <div className="error" role="alert">{quizError}</div>}
-        {quiz && <><div className="generated-quiz-heading"><h3>{quiz.title}</h3><Button className="button secondary" disabled={quizBusy || quizSaving || quizSaved} onClick={() => void save()}>{quizSaving ? 'Saving…' : quizSaved ? 'Quiz saved' : 'Save quiz'}</Button></div>
-          {quizSaved && <p className="notice" role="status">Saved. Find it under Saved quizzes in your library.</p>}
-          <QuizView key={quizVersion} quiz={quiz} />
+        {quiz && <><div className="generated-quiz-heading"><h3>{quiz.title}</h3>
+          {savedQuizId
+            ? <Button className="button secondary" onClick={() => onOpenSavedQuiz(savedQuizId)}>Open saved quiz</Button>
+            : <Button className="button secondary" disabled={quizBusy || quizSaving} onClick={() => void save()}>{quizSaving ? 'Saving…' : 'Save quiz'}</Button>}
+          </div>
+          {savedQuizId ? <p className="notice" role="status">Quiz saved. Open it to record your attempts.</p> : <QuizView key={quizVersion} quiz={quiz} />}
         </>}
       </>}
       <p className="panel-hint ai-disclaimer">AI can make mistakes. Check answers against your course materials.</p>

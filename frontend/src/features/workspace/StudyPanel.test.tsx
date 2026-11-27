@@ -9,7 +9,7 @@ const note: Note = { id: 'note', title: 'Study note', content: 'Some study mater
 it('exposes chat progress outside busy content and preserves an announced failure', async () => {
   let reject!: (error: Error) => void
   const client = { ...createStudyClient('demo'), chat: vi.fn(() => new Promise<ChatMessage>((_, fail) => { reject = fail })) }
-  const { container } = render(<StudyPanel client={client} note={note} ready mode="api" hidden={false} onSaveQuiz={client.saveQuiz} />)
+  const { container } = render(<StudyPanel client={client} note={note} ready mode="api" hidden={false} onSaveQuiz={client.saveQuiz} onOpenSavedQuiz={vi.fn()} />)
   const liveRegion = container.querySelector('p[aria-live="polite"]')
   expect(liveRegion).toBeEmptyDOMElement()
   fireEvent.change(screen.getByLabelText('Ask about this note'), { target: { value: 'Explain this.' } })
@@ -28,7 +28,7 @@ it('exposes chat progress outside busy content and preserves an announced failur
 it('announces quiz generation while pending and exposes generation errors', async () => {
   let reject!: (error: Error) => void
   const client = { ...createStudyClient('demo'), generateQuiz: vi.fn(() => new Promise<QuizDraft>((_, fail) => { reject = fail })) }
-  const { container } = render(<StudyPanel client={client} note={note} ready mode="api" hidden={false} onSaveQuiz={client.saveQuiz} />)
+  const { container } = render(<StudyPanel client={client} note={note} ready mode="api" hidden={false} onSaveQuiz={client.saveQuiz} onOpenSavedQuiz={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: 'Practice quiz' }))
   const liveRegion = container.querySelector('p[aria-live="polite"]')
   expect(liveRegion).toBeEmptyDOMElement()

@@ -11,7 +11,8 @@ from .auth_crypto import KeyStorageError, build_aad, decrypt_api_key
 from .models import Note, Quiz, UserAPI
 from .serializers import (
     ChatMessageSerializer, ChatRequestSerializer, GenerateQuizRequestSerializer,
-    NoteSerializer, QuizDraftSerializer, QuizSerializer, UserAPISerializer,
+    NoteSerializer, QuizAttemptSerializer, QuizDraftSerializer, QuizSerializer,
+    SubmitQuizAttemptSerializer, UserAPISerializer,
 )
 from .throttles import AIBurstThrottle, AIHourlyThrottle, APIKeyCreateThrottle
 
@@ -107,6 +108,29 @@ class QuizListCreateView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         return Quiz.objects.filter(note__owner=self.request.user)
+
+
+class QuizHistoryView(APIView):
+    def get(self, request, pk):
+        quiz = get_object_or_404(Quiz, pk=pk, note__owner=request.user)
+        return Response(QuizAttemptSerializer(quiz.attempts.all(), many=True).data)
+
+    def post(self, request, pk):
+        quiz = get_object_or_404(Quiz, pk=pk, note__owner=request.user)
+        payload = SubmitQuizAttemptSerializer(data=request.data, context={"quiz": quiz})
+        payload.is_valid(raise_exception=True)
+        data = payload.validated_data
+        attempt, created = quiz.attempts.get_or_create(
+            request_id=data["request_id"],
+            defaults={
+                "source_attempt_id": data["source_attempt_id"],
+                "answers": data["answers"],
+                "missed_question_ids": data["missed_question_ids"],
+            },
+        )
+        if attempt.answers != data["answers"] or attempt.source_attempt_id != data["source_attempt_id"]:
+            return Response({"detail": "This request ID was already used for a different attempt."}, status=409)
+        return Response(QuizAttemptSerializer(attempt).data, status=201 if created else 200)
 
 
 class UserAPIListCreateView(generics.ListCreateAPIView):

@@ -51,6 +51,26 @@ describe('demo storage', () => {
     })
   })
 
+  it('keeps history for an existing demo quiz and grades only missed questions on a retry', async () => {
+    const client = createStudyClient('demo')
+    const [source] = await client.listNotes()
+    const saved = await client.saveQuiz(await client.generateQuiz(source))
+    const other = await client.saveQuiz(saved)
+    expect(await client.listQuizAttempts(saved.id)).toEqual([])
+    const [first, second] = saved.questions
+    const full = { request_id: crypto.randomUUID(), answers: { [first.id]: first.answer_index, [second.id]: 0 } }
+    const attempt = await client.saveQuizAttempt(saved.id, full)
+    expect(attempt).toMatchObject({ correct_count: 1, total_count: 2, missed_question_ids: [second.id] })
+    expect(await client.saveQuizAttempt(saved.id, full)).toEqual(attempt)
+    const input = { request_id: crypto.randomUUID(), source_attempt_id: attempt.id, answers: { [second.id]: second.answer_index } }
+    const retry = await client.saveQuizAttempt(saved.id, input)
+    expect(retry).toMatchObject({ correct_count: 1, total_count: 1, missed_question_ids: [] })
+    expect(await createStudyClient('demo').listQuizAttempts(saved.id)).toEqual(expect.arrayContaining([retry, attempt]))
+    expect(await client.listQuizAttempts(saved.id)).toHaveLength(2)
+    await expect(client.saveQuizAttempt(other.id, input)).rejects.toThrow()
+    expect(await client.listQuizAttempts(other.id)).toEqual([])
+  })
+
   it.each(['not json', JSON.stringify({ notes: [{}], quizzes: [] })])('preserves invalid stored data instead of resetting it', async raw => {
     window.localStorage.setItem(DEMO_STORAGE_KEY, raw)
     await expect(createStudyClient('demo').listNotes()).rejects.toThrow('Saved demo data is invalid')
@@ -75,6 +95,22 @@ describe('demo storage', () => {
 })
 
 describe('API mode', () => {
+  it('submits answers and reads validated quiz history through the session API', async () => {
+    const input = { request_id: crypto.randomUUID(), answers: { q1: 1 } }
+    const attempt = { id: 'attempt', created_at: note.updated_at, answers: input.answers,
+      correct_count: 0, total_count: 1, missed_question_ids: ['q1'], source_attempt_id: null }
+    const fetch = vi.fn().mockResolvedValueOnce(json(attempt, 201)).mockResolvedValueOnce(json([attempt]))
+      .mockResolvedValueOnce(json([{ ...attempt, missed_question_ids: [] }]))
+    vi.stubGlobal('fetch', fetch)
+    const client = createStudyClient('api')
+    expect(await client.saveQuizAttempt('quiz/id', input)).toEqual(attempt)
+    expect(fetch).toHaveBeenCalledWith('/api/quizzes/quiz%2Fid/attempts/', expect.objectContaining({
+      method: 'POST', body: JSON.stringify(input), credentials: 'include',
+    }))
+    expect(await client.listQuizAttempts('quiz/id')).toEqual([attempt])
+    await expect(client.listQuizAttempts('quiz/id')).rejects.toThrow('unexpected response')
+  })
+
   it('shows safe backend error details without automatically retrying a failed save', async () => {
     const fetch = vi.fn().mockResolvedValue(json({ detail: 'AI is not configured.' }, 503))
     vi.stubGlobal('fetch', fetch)

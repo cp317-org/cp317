@@ -1,4 +1,7 @@
 import { ApiError, request } from './request'
+import { isQuizAttempt, listDemoAttempts, saveDemoAttempt } from './quiz-attempts'
+import type { QuizAttempt, QuizAttemptInput } from './quiz-attempts'
+export type { QuizAttempt, QuizAttemptInput } from './quiz-attempts'
 
 export type Mode = 'demo' | 'api'
 export type Note = { id: string; title: string; content: string; updated_at: string }
@@ -18,6 +21,8 @@ export interface StudyClient {
   listNotes(): Promise<Note[]>
   saveNote(input: NoteInput): Promise<Note>
   listQuizzes(): Promise<Quiz[]>
+  listQuizAttempts(quizId: string): Promise<QuizAttempt[]>
+  saveQuizAttempt(quizId: string, input: QuizAttemptInput): Promise<QuizAttempt>
   chat(note: Note, messages: ChatMessage[]): Promise<ChatMessage>
   generateQuiz(note: Note): Promise<QuizDraft>
   saveQuiz(draft: QuizDraft): Promise<Quiz>
@@ -159,6 +164,12 @@ function validateInput(input: NoteInput) {
   if (input.content.length > 100_000) throw new Error('Keep the note to 100,000 characters or fewer.')
 }
 
+function savedDemoQuiz(quizId: string): Quiz {
+  const quiz = readDemo().quizzes.find(item => item.id === quizId)
+  if (!quiz) throw new Error('This quiz is no longer in your demo library.')
+  return quiz
+}
+
 function validatePrompt(messages: ChatMessage[]) {
   const prompt = messages.at(-1)
   if (!prompt || prompt.role !== 'user' || !prompt.content.trim()) throw new Error('Enter a question first.')
@@ -178,6 +189,12 @@ export function createStudyClient(mode: Mode): StudyClient {
         ), isNote)
       },
       listQuizzes: async () => checked(await request('/quizzes/'), arrayOf(isQuiz)),
+      listQuizAttempts: async quizId => checked(
+        await request(`/quizzes/${encodeURIComponent(quizId)}/attempts/`), arrayOf(isQuizAttempt),
+      ),
+      saveQuizAttempt: async (quizId, input) => checked(
+        await request(`/quizzes/${encodeURIComponent(quizId)}/attempts/`, 'POST', input), isQuizAttempt,
+      ),
       chat: async (note, messages) => {
         validatePrompt(messages)
         const message = checked(await request(`/notes/${encodeURIComponent(note.id)}/chat/`, 'POST', { messages }), isMessage)
@@ -208,6 +225,8 @@ export function createStudyClient(mode: Mode): StudyClient {
       return note
     },
     listQuizzes: async () => readDemo().quizzes,
+    listQuizAttempts: async quizId => listDemoAttempts(savedDemoQuiz(quizId).id),
+    saveQuizAttempt: async (quizId, input) => saveDemoAttempt(savedDemoQuiz(quizId), input),
     chat: async (note, messages) => {
       validatePrompt(messages)
       const prompt = messages.at(-1)!.content.trim()

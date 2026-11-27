@@ -14,6 +14,7 @@ urlpatterns = [
     path("notes/<uuid:pk>/chat/", views.NoteChatView.as_view(), name="note-chat"),
     path("notes/<uuid:pk>/quiz/", views.GenerateQuizView.as_view(), name="note-quiz"),
     path("quizzes/", views.QuizListCreateView.as_view(), name="quizzes"),
+    path("quizzes/<uuid:pk>/attempts/", views.QuizHistoryView.as_view(), name="quiz-history"),
 
     path("forums/", include("forums.urls")),
     path("resources/", include("resources.urls")),

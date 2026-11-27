@@ -28,6 +28,8 @@ Request/response bodies are JSON except file uploads (`multipart/form-data`), do
 | POST | `/notes/:id/quiz/` | `{}` | `QuizDraft` (not yet saved) |
 | GET | `/quizzes/` | — | `Quiz[]` |
 | POST | `/quizzes/` | `QuizDraft` | Saved `Quiz` (201) |
+| GET | `/quizzes/:id/attempts/` | — | The owner's attempts for this quiz, newest first |
+| POST | `/quizzes/:id/attempts/` | `{ request_id, answers, source_attempt_id? }` | Scored attempt (201), or the original result for a matching repeated submission (200) |
 | GET | `/forums/posts/` | — | `ForumPost[]`, visible standalone and group posts; optional `?group=<UUID>` filter |
 | POST | `/forums/posts/` | `{ "title": "…", "content": "…", "category": "…", "course": "…", "tags": [], "group": "<UUID>" }` (`group` optional/null) | Created `ForumPost` (201) |
 | GET | `/forums/posts/:id/comments/` | — | `Comment[]` |
@@ -142,7 +144,9 @@ The panel clears the input after a successful save and when leaving the panel/se
 }
 ```
 
-A saved `Quiz` contains those fields plus `id` and `created_at`. Questions have unique IDs within a quiz, at least two options, and one zero-based `answer_index` within the options array. The implemented shape fills in details the workbook does not specify: question format and practice grading. Answers are checked in the browser for practice; this is not an assessment-grade or tamper-resistant scoring system. Quiz attempts/scores are not persisted.
+A saved `Quiz` contains those fields plus `id` and `created_at`. Each question has a unique ID within the quiz and a zero-based `answer_index`. Students can try an unsaved draft for practice. Checking answers on a saved quiz adds an entry to its history.
+
+For an account quiz, Django grades the submitted map of question IDs to option indices against the saved quiz. A full attempt covers every question. Passing a prior attempt's ID as `source_attempt_id` grades just the questions missed on that attempt. Each result contains `id`, `created_at`, `answers`, `correct_count`, `total_count`, `missed_question_ids`, and `source_attempt_id`. Reuse the same `request_id` UUID when retrying a submission after a lost response. Browser demo keeps equivalent history locally in keys beginning with `cp317.study.demo.attempt.`.
 
 Notes require a nonblank title (maximum 200 characters) and nonblank Markdown content (maximum 100,000 characters). A chat prompt is nonblank and at most 4,000 characters. Enforce matching validation on the server. The user must save the current note before AI/quiz requests, and the backend loads that owned note by ID and uses its saved content. The chat request includes the current conversation in order, alternating user and assistant messages; the last entry is the new user prompt. Chat history remains in the current workspace session and is not a persistence requirement in this MVP.
 
@@ -157,7 +161,7 @@ Notes require a nonblank title (maximum 200 characters) and nonblank Markdown co
 ## Handoff checks
 
 1. In Browser demo mode create, edit, save, reload, search, and reopen a Markdown note; verify untrusted HTML does not execute in the preview.
-2. Ask a question and a follow-up; generate a sample quiz, answer it, save it, and reopen it from the quiz library.
+2. Generate and save a sample quiz. Open the saved quiz, miss a question, check your answers, and retry the missed question. Reload and reopen the quiz to see both scores.
 3. Create a student account, sign in through Account workspace, then repeat those flows with both successful and failing requests.
 4. Verify persistence after a service restart and ensure a second user cannot access the first user's note/quiz IDs.
 5. Create a public community, join/leave from a second student, then verify persisted membership and counts after reload. Create a private community, add a member by username, and confirm an outsider cannot discover/read/post/download its content.

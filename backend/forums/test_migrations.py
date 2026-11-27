@@ -9,13 +9,14 @@ class ForumUpgradeTests(TransactionTestCase):
     def test_voting_branch_upgrade_preserves_votes_notes_and_private_group_access(self):
         executor = MigrationExecutor(connection)
         latest = executor.loader.graph.leaf_nodes()
-        legacy = [("forums", "0006_vote_value"), ("core", "0003_merge_userapi_username")]
+        legacy_core = ("core", "0003_merge_userapi_username")
+        legacy = [("forums", "0006_vote_value"), legacy_core]
         # Remove the sibling privacy/resources branch while retaining the exact
         # teammate voting schema, as an existing develop database would have it.
-        executor.migrate([("forums", "0003_comment_parent"), ("resources", None)])
-        executor = MigrationExecutor(connection)
-        executor.migrate(legacy)
         try:
+            executor.migrate([("forums", "0003_comment_parent"), ("resources", None), legacy_core])
+            executor = MigrationExecutor(connection)
+            executor.migrate(legacy)
             apps = executor.loader.project_state(legacy).apps
             User = apps.get_model("auth", "User")
             owner = User.objects.create(username="votelegacyowner")

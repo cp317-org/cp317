@@ -8,7 +8,7 @@ from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 
 from .auth_crypto import build_aad, encrypt_api_key
-from .models import Note, Quiz, UserAPI
+from .models import Note, Quiz, QuizAttempt, UserAPI
 
 
 class TextField(serializers.CharField):
@@ -108,6 +108,40 @@ class QuizSerializer(QuizDraftSerializer, serializers.ModelSerializer):
     def validate_note_id(self, value):
         get_object_or_404(Note.objects.filter(owner=self.context["request"].user), pk=value)
         return value
+
+
+class SubmitQuizAttemptSerializer(serializers.Serializer):
+    request_id = serializers.UUIDField()
+    source_attempt_id = serializers.UUIDField(required=False, allow_null=True, default=None)
+    answers = serializers.DictField(child=AnswerIndexField(min_value=0), allow_empty=False)
+
+    def validate(self, attrs):
+        quiz = self.context["quiz"]
+        questions = quiz.questions
+        if attrs["source_attempt_id"] is not None:
+            source = get_object_or_404(quiz.attempts, pk=attrs["source_attempt_id"])
+            questions = [question for question in questions if question["id"] in source.missed_question_ids]
+        answers = attrs["answers"]
+        if set(answers) != {question["id"] for question in questions}:
+            raise serializers.ValidationError({"answers": "Answer exactly the questions in this attempt."})
+        for question in questions:
+            if answers[question["id"]] >= len(question["options"]):
+                raise serializers.ValidationError({"answers": "Choose an available option for each question."})
+        attrs["missed_question_ids"] = [
+            question["id"] for question in questions if answers[question["id"]] != question["answer_index"]
+        ]
+        return attrs
+
+
+class QuizAttemptSerializer(serializers.ModelSerializer):
+    source_attempt_id = serializers.UUIDField(read_only=True, allow_null=True)
+
+    class Meta:
+        model = QuizAttempt
+        fields = [
+            "id", "created_at", "source_attempt_id", "answers",
+            "correct_count", "total_count", "missed_question_ids",
+        ]
 
 
 class LoginSerializer(serializers.Serializer):

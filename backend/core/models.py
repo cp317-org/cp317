@@ -34,6 +34,30 @@ class Quiz(models.Model):
     def __str__(self):
         return self.title
 
+
+class QuizAttempt(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    quiz = models.ForeignKey(Quiz, on_delete=models.CASCADE, related_name="attempts")
+    request_id = models.UUIDField()
+    source_attempt = models.ForeignKey("self", null=True, on_delete=models.SET_NULL, related_name="+")
+    answers = models.JSONField()
+    missed_question_ids = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["quiz", "-created_at", "-id"], name="quiz_attempt_history_idx")]
+        constraints = [models.UniqueConstraint(fields=["quiz", "request_id"], name="quiz_attempt_request_unique")]
+
+    @property
+    def total_count(self):
+        return len(self.answers)
+
+    @property
+    def correct_count(self):
+        return self.total_count - len(self.missed_question_ids)
+
+
 class UserAPI(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(

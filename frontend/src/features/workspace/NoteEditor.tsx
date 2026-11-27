@@ -2,7 +2,7 @@ import { Button } from '../../shared/components/Button'
 import { Icon } from '../../shared/components/Icon'
 import { Markdown } from '../../shared/components/Markdown'
 import { noteDate } from '../../shared/utils/format'
-import { QuizView } from './QuizView'
+import { SavedQuizPractice } from './SavedQuizPractice'
 import type { WorkspaceModel } from './useWorkspace'
 
 export function NoteEditor({ model, active }: { model: WorkspaceModel; active: boolean }) {
@@ -36,7 +36,7 @@ export function NoteEditor({ model, active }: { model: WorkspaceModel; active: b
               : <><label className="sr-only" htmlFor="note-content">Markdown note</label><textarea id="note-content" className="markdown-input" value={draft.content} disabled={saving || notesLoading} maxLength={100000} spellCheck placeholder={'# What are you learning?\n\nWrite your notes here. Use **bold**, lists, and headings to organize your thoughts.'} onChange={event => editNote({ content: event.target.value })} /></>}
             <div className="editor-footer"><span>{words} {words === 1 ? 'word' : 'words'}</span><span>{dirty ? 'Save to keep your changes' : draft.id ? 'All changes saved' : 'Ready when you are'}</span></div>
           </> : <div className="saved-quiz-content">
-            {activeQuiz ? <><h1>{activeQuiz.title}</h1><p className="text-muted">{activeQuiz.questions.length} questions · Saved {noteDate(activeQuiz.created_at)}</p><QuizView key={activeQuiz.id} quiz={activeQuiz} /></>
+            {activeQuiz ? <><h1>{activeQuiz.title}</h1><p className="text-muted">{activeQuiz.questions.length} questions · Saved {noteDate(activeQuiz.created_at)}</p><SavedQuizPractice key={activeQuiz.id} quiz={activeQuiz} client={model.client} /></>
               : <div className="empty-state"><span className="empty-icon" aria-hidden="true">?</span><h1>Your practice library</h1><p>Save a quiz from a note to revisit it here.</p><Button className="button secondary" onClick={() => setView('notes')}>Go to notes</Button></div>}
           </div>}
         </main>
