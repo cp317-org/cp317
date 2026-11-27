@@ -27,7 +27,9 @@
         }
     }
     handle {
-        respond "CP317 API" 200
+        root * /srv
+        try_files {path} /index.html
+        file_server
     }
     log {
         output stdout
