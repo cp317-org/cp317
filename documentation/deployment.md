@@ -217,7 +217,33 @@ sudo /usr/local/sbin/cp317-backup
 
 The cron schedule assumes the server uses UTC. Verify that timezone and the cron service on a replacement host. Host-only dumps share the server's failure risk. Lightsail automatic snapshots are enabled at **07:00 UTC** as another recovery layer; they incur storage charges and retain the latest seven daily snapshots. Deleting the source instance also deletes its automatic snapshots. See [Lightsail automatic snapshot behavior](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-configuring-automatic-snapshots.html). Preserve an independent recovery copy and test recovery to a replacement instance; enabled snapshots alone do not demonstrate recoverability.
 
-The release procedure must preserve database and certificate volumes. Do not use commands that erase production volumes or databases as part of an update. The script intentionally has no production-database restore command.
+The release procedure must preserve database and certificate volumes. Do not use commands that erase production volumes or databases as part of an update. The script intentionally has no command that overwrites a database: `import-backup` (below) only loads a dump into an empty database and refuses one that already has tables.
+
+## Amazon RDS for PostgreSQL
+
+The backend can use Amazon RDS for PostgreSQL instead of the private Compose database. Setting `POSTGRES_HOST` in the private environment file points the backend and every `production.sh` database command at that server: deployment pre-checks and backups, `backup`, `restore-check`, and therefore the daily dump. When it is unset, everything uses the Compose `db` service as before. The Compose database keeps running after a switch and holds the pre-switch data as a fallback; removing it is a separate change.
+
+Provision the instance in `us-east-2`, in the default VPC:
+
+- PostgreSQL 17 (the version the current dumps come from), single-AZ `db.t4g.micro` or larger, gp3 storage, **not** publicly accessible, initial database name `cp317`, master username `cp317`.
+- A self-managed master password of at least 20 letters and digits. The release check requires 20 characters, and the environment file is interpolated, so avoid `$`, `#` and quotes. Do not let Secrets Manager manage or rotate it, because the server holds a static copy.
+- Automated backups and deletion protection enabled.
+- Lightsail **Account → Advanced → VPC peering** enabled for `us-east-2`, and an RDS security-group rule allowing TCP 5432 only from the Lightsail instance's private IPv4 address.
+
+Switch during a short API outage; Caddy keeps serving the frontend:
+
+```sh
+sudo docker stop cp317-production-backend-1
+sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek cp317 backup
+sudo cp -p /etc/cp317/production.env /etc/cp317/production.env.before-rds
+sudoedit /etc/cp317/production.env
+sudo cp317 import-backup /var/backups/cp317/COPY-THE-BACKUP-FILENAME.dump
+sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek cp317 restart-backend
+```
+
+In the environment file, set `POSTGRES_HOST` to the RDS endpoint, `POSTGRES_PASSWORD` to the RDS master password and `PGSSLMODE=require`. `import-backup` refuses a non-empty database, restores in a single transaction and compares every public table and sequence with the dump. `restart-backend` then checks the configuration and decrypts every stored user key with the unchanged encryption key before it replaces the backend. Verify `/api/health/`, sign in and confirm existing notes before reopening to users.
+
+To roll back, restore `production.env.before-rds` and run `restart-backend` again. Data written to RDS after the switch is not copied back. RDS automated backups add point-in-time recovery; the daily host dump continues from RDS. Database dumps still contain file metadata only, not S3 objects.
 
 ## Application rollback
 

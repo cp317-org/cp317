@@ -14,6 +14,7 @@ export CP317_KEK_FILE="$config_temp/key"
 import json, sys
 config = json.load(sys.stdin)
 backend = config["services"]["backend"]
+assert backend["environment"]["POSTGRES_HOST"] == "db"
 assert backend["environment"]["LOCAL_KEK_B64"] == ""
 assert backend["environment"]["LOCAL_KEK_B64_FILE"] == "/run/secrets/local_kek"
 assert [secret["source"] for secret in backend["secrets"]] == ["local_kek"]

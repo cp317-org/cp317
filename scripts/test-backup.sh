@@ -57,4 +57,15 @@ bash scripts/production.sh restore-check "$backup"
 counts=$("${compose[@]}" exec -T db psql -X -A -t -U cp317 -d cp317_backup_test \
     -c "SELECT (SELECT count(*) FROM core_note), (SELECT count(*) FROM pg_database WHERE datname LIKE 'cp317_restorecheck_%');")
 [[ $counts == '3|0' ]]
-printf 'PostgreSQL backup/restore verification passed; source data retained and scratch database removed.\n'
+
+# Import into a new empty database, as when moving to Amazon RDS, then confirm a
+# second import refuses to touch the now-populated database.
+import_env="$test_dir/import.env"
+sed 's/^POSTGRES_DB=.*/POSTGRES_DB=cp317_import_test/' "$CP317_ENV_FILE" > "$import_env"
+"${compose[@]}" exec -T db createdb -U cp317 cp317_import_test
+CP317_ENV_FILE="$import_env" bash scripts/production.sh import-backup "$backup"
+if CP317_ENV_FILE="$import_env" bash scripts/production.sh import-backup "$backup" 2>/dev/null; then
+    printf 'A second import into a populated database was accepted.\n' >&2
+    exit 1
+fi
+printf 'PostgreSQL backup/restore/import verification passed; source data retained and scratch database removed.\n'

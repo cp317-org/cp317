@@ -21,6 +21,20 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # One-off PostgreSQL client for scripts/production.sh backups and checks. It
+  # reaches the same database as the backend and never starts with `up`.
+  dbclient:
+    image: postgres:17-alpine
+    profiles: ["tools"]
+    environment:
+      PGHOST: ${POSTGRES_HOST:-db}
+      PGPORT: "${POSTGRES_PORT:-5432}"
+      PGDATABASE: ${POSTGRES_DB:-cp317}
+      PGUSER: ${POSTGRES_USER:-cp317}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set a production database password}
+      PGSSLMODE: ${PGSSLMODE:-prefer}
+    logging: *logging
+
   backend:
     image: cp317-backend:${CP317_RELEASE:-local}
     build: ./backend
@@ -28,8 +42,10 @@ services:
     env_file: ${CP317_ENV_FILE:-.env.production}
     environment:
       DJANGO_SETTINGS_MODULE: config.production
-      POSTGRES_HOST: db
-      POSTGRES_PORT: "5432"
+      # The private Compose database unless the environment file sets POSTGRES_HOST,
+      # for example to an Amazon RDS for PostgreSQL endpoint.
+      POSTGRES_HOST: ${POSTGRES_HOST:-db}
+      POSTGRES_PORT: "${POSTGRES_PORT:-5432}"
     command: ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "1", "--threads", "4", "--timeout", "180", "--access-logfile", "-", "--error-logfile", "-"]
     depends_on:
       db:

@@ -14,12 +14,18 @@ fi
 scratch_db=
 partial_backup=
 
+# PostgreSQL client tools run in a one-off container that targets the backend's
+# database: the private Compose service by default, or POSTGRES_HOST (such as RDS).
+pg_tool() {
+    COMPOSE_PROGRESS=quiet "${compose[@]}" run --rm --no-deps -T dbclient "$@"
+}
+
 cleanup() {
     local status=$?
     if [[ $scratch_db =~ ^cp317_restorecheck_[0-9]{14}_[0-9]+$ ]]; then
-        "${compose[@]}" exec -T db sh -c '
-            test "$1" != "$POSTGRES_DB" &&
-            exec dropdb --if-exists -U "$POSTGRES_USER" -- "$1"
+        pg_tool sh -c '
+            test "$1" != "$PGDATABASE" &&
+            exec dropdb --if-exists -- "$1"
         ' sh "$scratch_db" >/dev/null || {
             printf 'Could not remove scratch database %s\n' "$scratch_db" >&2
             status=1
@@ -35,9 +41,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 db_sql() {
-    printf '%s\n' "$1" | "${compose[@]}" exec -T db sh -c '
-        exec psql -X -v ON_ERROR_STOP=1 -A -t -U "$POSTGRES_USER" -d "$POSTGRES_DB"
-    '
+    printf '%s\n' "$1" | pg_tool psql -X -v ON_ERROR_STOP=1 -A -t
 }
 
 backup_database() {
@@ -49,9 +53,7 @@ backup_database() {
         return 1
     fi
     partial_backup=$(mktemp "$backup_dir/.cp317-backup-XXXXXX")
-    "${compose[@]}" exec -T db sh -c '
-        exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --format=custom --no-owner --no-acl
-    ' > "$partial_backup"
+    pg_tool pg_dump --format=custom --no-owner --no-acl > "$partial_backup"
     chmod 600 "$partial_backup"
     mv -- "$partial_backup" "$backup"
     partial_backup=
@@ -68,25 +70,47 @@ restore_check() {
     # Compare the dump's snapshot, not the live database, which can receive writes.
     # Include every public table so new features cannot silently escape verification.
     local expected actual candidate
-    expected=$("${compose[@]}" exec -T db pg_restore --data-only --file=- < "$backup" | data_fingerprint)
+    expected=$(pg_tool pg_restore --data-only --file=- < "$backup" | data_fingerprint)
     candidate="cp317_restorecheck_$(date -u +%Y%m%d%H%M%S)_$$"
     [[ $candidate =~ ^cp317_restorecheck_[0-9]{14}_[0-9]+$ ]]
-    "${compose[@]}" exec -T db sh -c '
-        test "$1" != "$POSTGRES_DB" &&
-        exec createdb -U "$POSTGRES_USER" -- "$1"
+    pg_tool sh -c '
+        test "$1" != "$PGDATABASE" &&
+        exec createdb -- "$1"
     ' sh "$candidate"
     scratch_db=$candidate
-    "${compose[@]}" exec -T db sh -c '
-        exec pg_restore --exit-on-error --no-owner --no-acl -U "$POSTGRES_USER" -d "$1"
-    ' sh "$scratch_db" < "$backup"
-    actual=$("${compose[@]}" exec -T db sh -c '
-        exec pg_dump --data-only --no-owner --no-acl -U "$POSTGRES_USER" -d "$1"
-    ' sh "$scratch_db" | data_fingerprint)
+    pg_tool pg_restore --exit-on-error --no-owner --no-acl -d "$scratch_db" < "$backup"
+    actual=$(pg_tool pg_dump --data-only --no-owner --no-acl -d "$scratch_db" | data_fingerprint)
     if [[ $actual != "$expected" ]]; then
         printf 'Restore data mismatch: table contents or sequence values differ from the backup.\n' >&2
         return 1
     fi
     printf 'Restore verified: all public table contents and sequence values match the backup.\n'
+}
+
+# Load a dump into an empty database, such as a new Amazon RDS instance. It never
+# merges into or overwrites existing tables, and verifies every row afterwards.
+import_backup() {
+    local backup=${1:?Usage: production.sh import-backup /path/to/backup.dump}
+    if [[ ! -f $backup || ! -r $backup ]]; then
+        printf 'Backup is not a readable file: %s\n' "$backup" >&2
+        return 1
+    fi
+    local expected tables actual
+    expected=$(pg_tool pg_restore --data-only --file=- < "$backup" | data_fingerprint)
+    tables=$(db_sql "SELECT count(*) FROM pg_tables WHERE schemaname = 'public';")
+    if [[ $tables != 0 ]]; then
+        printf 'Refusing to import: the configured database is not empty (%s public tables).\n' "$tables" >&2
+        return 1
+    fi
+    pg_tool sh -c '
+        exec pg_restore --exit-on-error --single-transaction --no-owner --no-acl -d "$PGDATABASE"
+    ' < "$backup"
+    actual=$(pg_tool pg_dump --data-only --no-owner --no-acl | data_fingerprint)
+    if [[ $actual != "$expected" ]]; then
+        printf 'Import data mismatch: table contents or sequence values differ from the backup.\n' >&2
+        return 1
+    fi
+    printf 'Import verified: all public table contents and sequence values match the backup.\n'
 }
 
 data_fingerprint() {
@@ -170,11 +194,14 @@ case ${1:-} in
     restore-check)
         restore_check "${2:-}"
         ;;
+    import-backup)
+        import_backup "${2:-}"
+        ;;
     status)
         "${compose[@]}" ps
         ;;
     *)
-        printf 'Usage: %s {preflight [--require-ai]|restart-backend [--require-ai]|deploy|backup|restore-check /path/to/backup.dump|status}\n' "$0" >&2
+        printf 'Usage: %s {preflight [--require-ai]|restart-backend [--require-ai]|deploy|backup|restore-check /path/to/backup.dump|import-backup /path/to/backup.dump|status}\n' "$0" >&2
         exit 2
         ;;
 esac

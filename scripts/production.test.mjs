@@ -55,6 +55,9 @@ if (command.includes('pg_dump')) {
   const input = fs.readFileSync(0, 'utf8');
   if (command.includes('--file=-')) process.stdout.write(input);
   else if (process.env.CP317_TEST_FAIL_RESTORE) process.exit(22);
+} else if (command.includes('psql')) {
+  fs.readFileSync(0);
+  process.stdout.write(process.env.CP317_TEST_PSQL_OUTPUT || '');
 }
 `, { mode: 0o755 });
     const invoke = (args, overrides = {}) => spawnSync('bash', [productionScript, ...args], {
@@ -234,6 +237,54 @@ test('failed restores remove the scratch database without touching the source da
     const calls = readFileSync(log, 'utf8');
     assert.match(calls, /dropdb --if-exists.*cp317_restorecheck_/s);
     assert.doesNotMatch(calls, /dropdb.*sh cp317(?:\n|$)/);
+  });
+});
+
+test('database tools reach the configured database through the client service', () => {
+  withFakeDocker(({ root, log, invoke }) => {
+    const backup = join(root, 'fixture.dump');
+    writeFileSync(backup, dump);
+    assert.equal(invoke(['backup']).status, 0);
+    assert.equal(invoke(['restore-check', backup]).status, 0);
+    const calls = readFileSync(log, 'utf8');
+    assert.match(calls, /run --rm --no-deps -T dbclient pg_dump --format=custom/);
+    assert.match(calls, /run --rm --no-deps -T dbclient sh -c .*createdb/s);
+    assert.doesNotMatch(calls, /exec -T db\b/);
+  });
+});
+
+test('backup import refuses a database that already has tables', () => {
+  withFakeDocker(({ root, log, invoke }) => {
+    const backup = join(root, 'fixture.dump');
+    writeFileSync(backup, dump);
+    const result = invoke(['import-backup', backup], { CP317_TEST_PSQL_OUTPUT: '12\n' });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Refusing to import/);
+    assert.doesNotMatch(readFileSync(log, 'utf8'), /--single-transaction/);
+  });
+});
+
+test('backup import restores an empty database in one transaction and verifies every row', () => {
+  withFakeDocker(({ root, log, invoke }) => {
+    const backup = join(root, 'fixture.dump');
+    writeFileSync(backup, dump);
+    const result = invoke(['import-backup', backup], { CP317_TEST_PSQL_OUTPUT: '0\n' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Import verified/);
+    assert.match(readFileSync(log, 'utf8'), /pg_restore --exit-on-error --single-transaction --no-owner --no-acl/);
+  });
+});
+
+test('backup import reports imported content that differs from the backup', () => {
+  withFakeDocker(({ root, invoke }) => {
+    const backup = join(root, 'fixture.dump');
+    writeFileSync(backup, dump);
+    const result = invoke(['import-backup', backup], {
+      CP317_TEST_PSQL_OUTPUT: '0\n',
+      CP317_TEST_RESTORED: dump.replace('1\t1\tQuestion', '1\t1\tChanged content'),
+    });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Import data mismatch/);
   });
 });
 
