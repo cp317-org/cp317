@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     "core",
     "forums",
     "resources",
+    "videos",
 ]
 
 MIDDLEWARE = [
@@ -109,7 +110,7 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = 1_048_576
 LOCAL_KEK_B64 = load_local_kek()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip()
-GEMINI_TIMEOUT_SECONDS = float(os.environ.get("GEMINI_TIMEOUT_SECONDS", "60"))
+GEMINI_TIMEOUT_SECONDS = float(os.environ.get("GEMINI_TIMEOUT_SECONDS", "120"))
 if not 0 < GEMINI_TIMEOUT_SECONDS <= 120:
     raise ImproperlyConfigured("GEMINI_TIMEOUT_SECONDS must be greater than zero and at most 120.")
 LOGGING = {
@@ -138,4 +139,8 @@ RESOURCE_STORAGE_ROOT = Path(os.environ.get("RESOURCE_STORAGE_ROOT", str(BASE_DI
 S3_BUCKET_NAME = os.environ.get("S3_BUCKET_NAME", "").strip()
 AWS_REGION = os.environ.get("AWS_REGION", "us-east-2")
 RESOURCE_MAX_BYTES = 10 * 1024 * 1024
+VIDEO_RENDERER = os.environ.get("VIDEO_RENDERER", "preview")
+JSON2VIDEO_API_KEY = os.environ.get("JSON2VIDEO_API_KEY", "").strip()
+VIDEO_OUTPUT_ROOT = Path(os.environ.get("VIDEO_OUTPUT_ROOT", str(BASE_DIR / "media" / "videos")))
+VIDEO_PREVIEW_FILE = BASE_DIR / "videos" / "assets" / "preview.mp4"
 REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]["resource_upload"] = "10/min"

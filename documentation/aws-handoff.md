@@ -104,7 +104,7 @@ LOCAL_KEK_B64=REPLACE_WITH_PRIVATE_GENERATED_KEY
 LOCAL_KEK_B64_FILE=
 GEMINI_API_KEY=
 GEMINI_MODEL=
-GEMINI_TIMEOUT_SECONDS=60
+GEMINI_TIMEOUT_SECONDS=120
 ```
 
 `LOCAL_KEK_B64` is the application's key-encryption key: URL-safe base64 encoding of **32 cryptographically random bytes**. It protects the encrypted Gemini keys stored for users. Secrets Manager stores its production value; the application still performs its existing encryption rather than calling a direct KMS wrapping adapter. Generate it once per environment and preserve it across releases and restores. Never use a test fixture, shared example, or another environment's key in production.
@@ -203,7 +203,7 @@ The corrected `forums/0004_group_visibility_and_tags.py` migrates legacy groups 
 
 `forums/0007_merge_votes_and_resources.py` joins the teammate's voting migrations with the visibility/resource history. Keep both sets of original migrations and apply the normal migration graph; do not rename duplicate-numbered siblings or fake them. Existing votes, private groups and resources must survive the upgrade. Post/comment deletion now marks content removed, keeping its reports and file metadata for recovery; hosted checks must verify that removed posts and their downloads are inaccessible.
 
-The 60-second Gemini deadline is **provisional**, not a measured provider promise. A prior timeout reportedly cut off valid slow responses. Measure the chosen model and the full Amplify/Caddy path before tuning this value; check the proxy request budget too. Cancellation does not guarantee that the provider stops generation or charges. The application does not automatically retry AI calls. If ordinary requests routinely need longer than the hosted request budget, use a designed asynchronous job flow in a later increment instead of removing the bound or repeatedly increasing it. Keep Gemini settings private; `--require-ai` validates configuration only.
+The Gemini deadline defaults to 120 seconds. An explicit `GEMINI_TIMEOUT_SECONDS=60` in an existing environment still cuts requests off at one minute. A prior timeout reportedly cut off valid slow responses. Measure the chosen model and the full Amplify/Caddy path, including the proxy request budget, before tuning the deadline. Cancellation does not guarantee that the provider stops generation or charges. The application does not automatically retry AI calls. If ordinary requests routinely need longer than the hosted request budget, use a designed asynchronous job flow in a later increment instead of removing the bound or repeatedly increasing it. Keep Gemini settings private; `--require-ai` validates configuration only.
 
 ## Hosted smoke check
 

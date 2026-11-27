@@ -4,6 +4,7 @@ Start here when joining the project or reviewing the Sprint 2 implementation.
 
 | Document | What it explains |
 | --- | --- |
+| [Sprint 3 video workflow](sprint-3-video-provider.md) | Local review instructions, provider recommendation, sample narrated scene and remaining hosted integration. |
 | [Sprint 2 readiness](sprint-2-readiness.md) | Audit findings with code links, fixes, test evidence, teammate-work preservation, and cloud release gates. |
 | [AWS release handoff](aws-handoff.md) | Private S3 template, production preflight, release package and hosted acceptance commands. |
 | [File tree](file-tree.txt) | The tracked repository structure and the main entry points, in plain text. |

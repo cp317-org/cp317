@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 const paths = {
+  video: 'M3 5h18v14H3zM10 9l5 3-5 3z',
   notes: 'M6 3h8l4 4v14H6V3Zm8 0v5h5M9 12h6M9 16h6',
   discussions: 'M20 11a8 8 0 0 1-8 8H5l-3 3V11a9 9 0 0 1 18 0ZM7 10h8M7 14h5',
   communities: 'M16 21v-3a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v3M15 3a4 4 0 0 1 0 8M21 21v-3a4 4 0 0 0-3-3.9M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',

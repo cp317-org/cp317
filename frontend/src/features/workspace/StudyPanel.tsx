@@ -5,7 +5,7 @@ import { Markdown } from '../../shared/components/Markdown'
 import { QuizView } from './QuizView'
 import { Icon } from '../../shared/components/Icon'
 
-type Props = { client: StudyClient; note: Note | undefined; ready: boolean; mode: Mode; hidden: boolean; onSaveQuiz: (draft: QuizDraft) => Promise<Quiz> }
+type Props = { client: StudyClient; note: Note | undefined; ready: boolean; mode: Mode; hidden: boolean; onSaveQuiz: (draft: QuizDraft) => Promise<Quiz>; onOpenVideo?: () => void }
 const messageOf = (error: unknown) => error instanceof Error ? error.message : 'Please try again.'
 const elapsedLabel = (ms: number) => {
   const seconds = Math.floor(ms / 1000)
@@ -14,8 +14,8 @@ const elapsedLabel = (ms: number) => {
   return minutes > 0 ? `${minutes}m ${String(rest).padStart(2, '0')}s` : `${seconds}s`
 }
 
-export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz }: Props) {
-  const [tab, setTab] = useState<'chat' | 'quiz'>('chat')
+export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz, onOpenVideo }: Props) {
+  const [tab, setTab] = useState<'chat' | 'quiz' | 'video'>('chat')
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [prompt, setPrompt] = useState('')
   const [pendingPrompt, setPendingPrompt] = useState('')
@@ -73,10 +73,11 @@ export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz }: Pr
   }
 
   return <aside id="study-tools" className="study-panel" aria-label="Study tools" hidden={hidden}>
-    <header className="study-heading"><h2>Study tools</h2><p>Ask about your note or test what you know.</p></header>
+    <header className="study-heading"><h2>Study tools</h2><p>Choose a study tool for your saved note.</p></header>
     <div className="study-tabs" aria-label="Study tool">
       <button aria-pressed={tab === 'chat'} onClick={() => setTab('chat')}>Ask AI</button>
       <button aria-pressed={tab === 'quiz'} onClick={() => setTab('quiz')}>Practice quiz</button>
+      {onOpenVideo && <button aria-pressed={tab === 'video'} onClick={() => setTab('video')}>Video</button>}
     </div>
     <div className="study-content">
       <p className="context-note">{note ? <>Using <strong>{note.title}</strong></> : 'Start with a note.'}</p>
@@ -97,7 +98,14 @@ export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz }: Pr
           <textarea id="chat-prompt" rows={3} maxLength={4000} value={prompt} disabled={!ready || Boolean(pendingPrompt)} placeholder="Ask about this note…" onChange={event => setPrompt(event.target.value)} />
           <Button className="button primary" type="submit" disabled={!ready || !prompt.trim() || Boolean(pendingPrompt)}>{pendingPrompt ? 'Thinking…' : 'Send message'}<Icon name="up" /></Button>
         </form>
-      </> : <>
+      </> : tab === 'video' ? <div className="video-tool">
+        <h3>Video from this note</h3>
+        {mode === 'demo' ? <><p className="panel-hint">Sign in to generate and save videos from your account’s notes.</p>
+          <Button onClick={onOpenVideo}>Open account workspace</Button></> : <>
+          <p>Create a storyboard for narrated slides or an animated explainer.</p>
+          <Button className="button primary" disabled={!ready} onClick={onOpenVideo}>Create a video</Button>
+        </>}
+      </div> : <>
         <div className="quiz-intro"><h3>Practice this note.</h3><p>Create a short multiple-choice quiz, then save it for another study session.</p></div>
         <Button className="button primary" disabled={!ready || quizBusy || quizSaving} onClick={() => void generate()}>{quizBusy ? 'Generating quiz…' : quiz ? 'Generate another quiz' : 'Generate quiz'}</Button>
         <p className="sr-only" aria-live="polite" aria-atomic="true" role={quizBusy || quizSaving ? 'status' : undefined}>{quizBusy ? 'Generating quiz…' : quizSaving ? 'Saving quiz…' : ''}</p>

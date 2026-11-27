@@ -2,6 +2,22 @@ import { useEffect, useMemo, useState } from 'react'
 import { createStudyClient } from '../../shared/api/study-client'
 import type { Mode, Note, NoteInput, Quiz, QuizDraft } from '../../shared/api/study-client'
 
+type WorkspaceView = 'notes' | 'quizzes' | 'videos'
+
+function videoFromHash() {
+  const match = window.location.hash.match(/^#videos(?:\/(.*))?$/)
+  return match ? match[1] || null : undefined
+}
+
+function navigateView(view: WorkspaceView, video: string | null) {
+  const url = new URL(window.location.href)
+  if (view === 'videos') url.hash = video ? `videos/${video}` : 'videos'
+  else if (videoFromHash() !== undefined) url.hash = ''
+  const state = { ...window.history.state, workspaceView: view }
+  if (url.href !== window.location.href) window.history.pushState(state, '', url)
+  else window.history.replaceState(state, '', url)
+}
+
 export const blankNote: NoteInput = { title: '', content: '' }
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong. Please try again.'
 
@@ -10,7 +26,10 @@ export function useWorkspace(mode: Mode, onSignOut?: () => Promise<void>) {
   const [notes, setNotes] = useState<Note[]>([])
   const [quizzes, setQuizzes] = useState<Quiz[]>([])
   const [draft, setDraft] = useState<NoteInput>(blankNote)
-  const [view, setView] = useState<'notes' | 'quizzes'>('notes')
+  const [view, selectView] = useState<WorkspaceView>(() =>
+    mode === 'api' && videoFromHash() !== undefined ? 'videos' : 'notes')
+  const [videoId, selectVideo] = useState<string | null>(() => videoFromHash() ?? null)
+  const [videoNoteId, setVideoNoteId] = useState<string | null>(null)
   const [selectedQuiz, setSelectedQuiz] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [preview, setPreview] = useState(false)
@@ -59,6 +78,41 @@ export function useWorkspace(mode: Mode, onSignOut?: () => Promise<void>) {
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
+
+  useEffect(() => {
+    function readLocation() {
+      const id = videoFromHash()
+      if (id !== undefined) {
+        selectVideo(id)
+        selectView('videos')
+        setVideoNoteId(null)
+        setSearch('')
+        setLibraryOpen(false)
+      } else if (window.location.hash === '' || window.location.hash === '#study-tools') {
+        selectView(window.location.hash === '' && window.history.state?.workspaceView === 'quizzes' ? 'quizzes' : 'notes')
+      }
+    }
+    window.addEventListener('hashchange', readLocation)
+    window.addEventListener('popstate', readLocation)
+    return () => {
+      window.removeEventListener('hashchange', readLocation)
+      window.removeEventListener('popstate', readLocation)
+    }
+  }, [])
+
+  function setView(next: WorkspaceView) {
+    selectView(next)
+    navigateView(next, videoId)
+  }
+
+  function openVideo(id: string | null, fromNote: string | null = null) {
+    selectView('videos')
+    selectVideo(id)
+    setVideoNoteId(fromNote)
+    setLibraryOpen(false)
+    setSearch('')
+    navigateView('videos', id)
+  }
 
   function canLeave() {
     return !saving && (!dirty || window.confirm('Discard the unsaved changes to this note?'))
@@ -120,7 +174,7 @@ export function useWorkspace(mode: Mode, onSignOut?: () => Promise<void>) {
   const words = draft.content.trim() ? draft.content.trim().split(/\s+/).length : 0
 
   return {
-    client, notes, quizzes, draft, view, setView, selectedQuiz, setSelectedQuiz,
+    client, notes, quizzes, draft, view, setView, videoId, videoNoteId, openVideo, selectedQuiz, setSelectedQuiz,
     search, setSearch, preview, setPreview, notesLoading, quizzesLoading,
     notesError, quizzesError, saveError, logoutError, saveStatus, saving, libraryOpen,
     setLibraryOpen, savedNote, dirty, activeQuiz, canLeave, openNote, editNote,

@@ -16,11 +16,26 @@ export function ApplicationShell({ mode, onModeChange, username, onSignOut }: { 
     if (previousSection.current !== section) document.getElementById('main')?.focus()
     previousSection.current = section
   }, [section])
+  useEffect(() => {
+    function openLinkedWorkspace() {
+      if (/^#videos(?:\/|$)/.test(window.location.hash)) setSection('workspace')
+    }
+    window.addEventListener('hashchange', openLinkedWorkspace)
+    window.addEventListener('popstate', openLinkedWorkspace)
+    return () => {
+      window.removeEventListener('hashchange', openLinkedWorkspace)
+      window.removeEventListener('popstate', openLinkedWorkspace)
+    }
+  }, [])
   const collaborationActive = section === 'discussions' || section === 'communities'
   function navigate(next: Section) {
     setSection(next)
     if (next === 'keys') window.history.replaceState(null, '', '/keys')
-    else if (window.location.pathname === '/keys') window.history.replaceState(null, '', '/')
+    else {
+      if (window.location.pathname === '/keys') window.history.replaceState(null, '', '/')
+      if (next === 'workspace' && workspace.view === 'videos') workspace.setView('videos')
+      else if (window.location.hash.startsWith('#videos')) window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    }
   }
   // Study/collaboration drafts survive navigation; the key form unmounts to clear secrets.
   const workspace = useWorkspace(mode, onSignOut)
@@ -56,7 +71,9 @@ export function ApplicationShell({ mode, onModeChange, username, onSignOut }: { 
         ? <CollaborationRoutes active={collaborationActive} section={section === 'communities' ? 'communities' : 'discussions'} username={username} />
         : collaborationActive && <main id="main" tabIndex={-1} className="community-hub"><h1>Sign in to access shared discussions</h1><p className="text-muted">Forum posts and responses are shared through the account workspace.</p><Button className="button primary" onClick={() => onModeChange('api')}>Switch to account workspace</Button></main>}</div>
       {section === 'keys' && mode === 'api' && username && <main id="main" tabIndex={-1} className="community-hub"><ApiKeysForum /></main>}
-      <WorkspacePage model={workspace} mode={mode} active={section === 'workspace'} />
+      <WorkspacePage model={workspace} mode={mode} active={section === 'workspace'} onAccountVideos={() => {
+        if (canLeave()) { workspace.openVideo(null); onModeChange('api') }
+      }} />
     </div>
   )
 }

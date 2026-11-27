@@ -18,6 +18,8 @@ services:
   backend:
     build: ./backend
     env_file: .env
+    environment:
+      VIDEO_RENDERER: ${VIDEO_RENDERER:-preview}
     command: >-
       sh -c "python manage.py migrate --noinput &&
       python manage.py runserver 0.0.0.0:8000"
@@ -35,6 +37,19 @@ services:
     depends_on:
       backend:
         condition: service_started
+
+  video-worker:
+    build: ./backend
+    env_file: .env
+    environment:
+      VIDEO_RENDERER: ${VIDEO_RENDERER:-preview}
+    command: python manage.py run_video_worker
+    volumes:
+      - ./backend:/app/backend
+    depends_on:
+      backend-ready:
+        condition: service_completed_successfully
+    restart: on-failure
 
   frontend:
     build:
