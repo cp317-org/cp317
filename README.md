@@ -21,6 +21,10 @@ Backend developers: start with [the backend structure and request trees](documen
 
 The frontend adds `react-markdown` to render Markdown safely without injecting HTML. It installs through the existing npm workspace, requires no extra service or provider key, and is bundled into the static build. Raw HTML and remote images are disabled.
 
+## Ask about a note on the hosted site
+
+Save your note and open **Study tools → Ask AI**. Type a question or choose **Summarize this note**, then select **Copy note and question**. Choose **Open ChatGPT**, sign in to your own ChatGPT account if prompted, then paste and send. The copied text includes your question, note title, and saved content. Answers and follow-ups stay in that ChatGPT conversation. If the browser blocks clipboard access, select and copy the text shown in Studyspace.
+
 ## Create a study video
 
 Save a note, then open **Study tools → Video** to preview its animated recap. Select **Generate video** to play the finished video right in Studyspace. Use the player to pause, seek, or replay it. The download button saves the same MP4 or WebM file. Export uses Remotion in the browser and produces a silent 960 × 540 video. The preview and download use the same scenes. Long notes contribute up to five highlights. Students who have connected a personal ChatGPT plan can optionally choose **Draft script with ChatGPT** to send their note for a rewritten script before exporting.

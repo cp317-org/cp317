@@ -30,12 +30,11 @@ it('requires sign-in for a direct /keys visit and opens the same panel after aut
   expect(screen.queryByLabelText('API key')).not.toBeInTheDocument()
 })
 
-it('requests a summary for the saved note without looking up personal keys', async () => {
+it('prepares a saved-note summary for ChatGPT without calling the hosted model or looking up personal keys', async () => {
   const fetch = vi.fn(async (url: string, _options?: RequestInit) => {
     if (url.endsWith('/auth/me/')) return json({ user: { id: '1', username: 'student' } })
     if (url.endsWith('/health/')) return json({ status: 'ok', database: 'ok' })
     if (url.endsWith('/notes/')) return json([note])
-    if (url.endsWith('/notes/note/chat/')) return json({ role: 'assistant', content: 'A summary of the saved note.' })
     return json([])
   })
   vi.stubGlobal('fetch', fetch)
@@ -43,10 +42,9 @@ it('requests a summary for the saved note without looking up personal keys', asy
   fireEvent.change(screen.getByRole('combobox', { name: 'Data source' }), { target: { value: 'api' } })
   await waitFor(() => expect(screen.getByLabelText('Note title')).toHaveValue('Saved note'))
   fireEvent.click(screen.getByRole('button', { name: 'Summarize this note' }))
-  expect(await screen.findByText('A summary of the saved note.')).toBeInTheDocument()
-  const summary = fetch.mock.calls.find(([url]) => url.endsWith('/notes/note/chat/'))
-  expect(summary?.[1]?.method).toBe('POST')
-  expect(JSON.parse(String(summary?.[1]?.body))).toEqual({ messages: [{ role: 'user', content: 'Summarize this note' }] })
+  fireEvent.click(screen.getByRole('button', { name: 'Copy note and question' }))
+  expect(await screen.findByRole('link', { name: 'Open ChatGPT' })).toHaveAttribute('href', 'https://chatgpt.com/')
+  expect(fetch.mock.calls.some(([url]) => url.endsWith('/notes/note/chat/'))).toBe(false)
   expect(screen.queryByRole('button', { name: /api keys/i })).not.toBeInTheDocument()
   expect(fetch.mock.calls.some(([url]) => url.endsWith('/keys/'))).toBe(false)
 })

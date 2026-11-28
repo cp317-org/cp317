@@ -80,7 +80,7 @@ export function SavedKeysPage() {
   return (
     <section className="api-keys-forum">
       <div className="community-title"><div><h1>Saved Gemini keys</h1>
-        <p className="text-muted">Chat and quizzes use your workspace’s Amazon Bedrock connection. You can remove keys saved before the switch.</p>
+        <p className="text-muted">You can remove Gemini keys you previously saved in Studyspace.</p>
       </div></div>
       {error && <p role="alert" className="error">{error}</p>}
       {notice && <p role="status" className="notice">{notice}</p>}

@@ -28,11 +28,11 @@ function setup(enabled: boolean | 'local' = true) {
 
 afterEach(() => vi.restoreAllMocks())
 
-it('keeps an unconfigured workspace on its existing provider', async () => {
+it('prepares a hosted summary in ChatGPT when no plan connection is configured', async () => {
   const { run, hosted } = setup(false)
-  hosted.chat.mockResolvedValue({ role: 'assistant', content: 'Hosted answer' })
   fireEvent.click(screen.getByRole('button', { name: 'Summarize this note' }))
-  expect(await screen.findByText('Hosted answer')).toBeInTheDocument()
+  expect(screen.getByLabelText('Question for ChatGPT')).toHaveValue('Summarize this note')
+  expect(hosted.chat).not.toHaveBeenCalled()
   expect(screen.queryByRole('button', { name: /continue with chatgpt/i })).toBeNull()
   expect(run).not.toHaveBeenCalled()
 })
@@ -96,7 +96,7 @@ it('requires reconnection or explicit provider selection after plan access ends'
   await screen.findByRole('button', { name: 'Reconnect with ChatGPT' })
   expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled()
   expect(hosted.chat).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: 'Use Amazon Bedrock' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Disconnect ChatGPT' }))
   expect(screen.getByRole('button', { name: 'Summarize this note' })).toBeEnabled()
 })
 

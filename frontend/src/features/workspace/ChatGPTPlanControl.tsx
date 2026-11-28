@@ -31,7 +31,7 @@ export function ChatGPTPlanControl({ plan }: { plan: ChatGPTPlan }) {
     </>}
     {(plan.connecting || plan.pairing) && <Button type="button" className="button quiet" onClick={plan.cancel}>Cancel sign-in</Button>}
     {plan.selected && !plan.connecting && !plan.pairing && <Button type="button" className="button quiet" onClick={plan.disconnect}>
-      {plan.expired ? 'Use Amazon Bedrock' : 'Disconnect ChatGPT'}
+      Disconnect ChatGPT
     </Button>}
     {plan.error && <div role="alert" className="error">{plan.error}</div>}
   </div>

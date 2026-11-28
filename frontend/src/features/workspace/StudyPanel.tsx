@@ -4,6 +4,8 @@ import type { ChatMessage, Mode, Note, Quiz, QuizDraft, StudyClient } from '../.
 import { Markdown } from '../../shared/components/Markdown'
 import { useChatGPTPlan } from './useChatGPTPlan'
 import type { ChatGPTPlan } from './useChatGPTPlan'
+import { isLocalStudyspace } from '../../shared/api/chatgpt-auth'
+import { ChatGPTHandoff, chatSuggestions } from './ChatGPTHandoff'
 import { ChatGPTPlanControl } from './ChatGPTPlanControl'
 import { planQuiz } from './planQuiz'
 import { QuizView } from './QuizView'
@@ -50,6 +52,7 @@ function StudyTools({ client, note, ready, mode, onSaveQuiz, plan }: Props & { p
   const [quizError, setQuizError] = useState('')
   const active = useRef(true)
   const scope = useRef<AbortController | null>(null)
+  const handoff = mode === 'api' && !plan.selected && !isLocalStudyspace()
   const canStudy = ready && !plan.connecting && !plan.pairing && !plan.expired
   useEffect(() => {
     active.current = true
@@ -67,7 +70,7 @@ function StudyTools({ client, note, ready, mode, onSaveQuiz, plan }: Props & { p
   }, [pendingPrompt])
 
   async function send(text = prompt, kind: 'summary' | 'chat' = 'chat') {
-    if (!note || !canStudy || !scope.current || pendingPrompt || !text.trim()) return
+    if (handoff || !note || !canStudy || !scope.current || pendingPrompt || !text.trim()) return
     const next: ChatMessage[] = [...messages, { role: 'user', content: text.trim() }]
     setPrompt(text)
     setPendingPrompt(text.trim())
@@ -110,7 +113,9 @@ function StudyTools({ client, note, ready, mode, onSaveQuiz, plan }: Props & { p
   const usage = plan.selected && <p className="panel-hint">Using ChatGPT plan · <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage</a></p>
   return <>
     <header className="study-heading"><h2>Study tools</h2>
-      {tab !== 'video' && !plan.selected && <p>{mode === 'demo' ? 'Ask about your note or test what you know.' : 'Chat and quizzes send your saved note to Amazon Bedrock.'}</p>}
+      {mode === 'demo' && tab !== 'video' && <p>Ask about your note or test what you know.</p>}
+      {mode === 'api' && !plan.selected && tab === 'quiz' && <p>Quizzes send your saved note to Amazon Bedrock.</p>}
+      {mode === 'api' && !plan.selected && !handoff && tab === 'chat' && <p>Chat sends your saved note to Amazon Bedrock.</p>}
     </header>
     <ChatGPTPlanControl plan={plan} />
     <div className="study-tabs" aria-label="Study tool">
@@ -125,7 +130,8 @@ function StudyTools({ client, note, ready, mode, onSaveQuiz, plan }: Props & { p
       {tab === 'video' && ready && note && <Suspense fallback={<p role="status">Loading video preview…</p>}>
         <VideoPanel note={note} plan={plan} />
       </Suspense>}
-      {tab === 'chat' && <>
+      {handoff && <div hidden={tab !== 'chat'}><ChatGPTHandoff note={note} ready={canStudy} /></div>}
+      {tab === 'chat' && !handoff && <>
         {messages.length > 0 && <Button className="button quiet" disabled={Boolean(pendingPrompt)} onClick={() => { setMessages([]); setChatError(''); setPrompt('') }}>New conversation</Button>}
         <div className="chat-log" aria-live="polite" aria-busy={Boolean(pendingPrompt)}>
           {messages.length === 0 && !pendingPrompt && <div className="empty-state chat-empty"><h3>A second look.</h3><p>Find the gaps, unpack an idea, or work through an example.</p></div>}
@@ -133,7 +139,7 @@ function StudyTools({ client, note, ready, mode, onSaveQuiz, plan }: Props & { p
           {pendingPrompt && <div className="chat-message user"><span className="message-label">You</span><p>{pendingPrompt}</p></div>}
         </div>
         <p aria-live="polite" aria-atomic="true" role={pendingPrompt ? 'status' : undefined} className={pendingPrompt ? 'loading-state' : 'sr-only'}>{pendingPrompt && <>Preparing a response…<span aria-hidden="true"> {elapsedLabel(elapsedMs)}</span></>}</p>
-        {messages.length === 0 && <div className="prompt-suggestions">{['Summarize this note', 'Explain this note', 'Find knowledge gaps', 'Give me an example'].map(text => <button type="button" key={text} disabled={!canStudy || Boolean(pendingPrompt)} onClick={() => void send(text, text === 'Summarize this note' ? 'summary' : 'chat')}>{text}<Icon name="arrow" /></button>)}</div>}
+        {messages.length === 0 && <div className="prompt-suggestions">{chatSuggestions.map(text => <button type="button" key={text} disabled={!canStudy || Boolean(pendingPrompt)} onClick={() => void send(text, text === 'Summarize this note' ? 'summary' : 'chat')}>{text}<Icon name="arrow" /></button>)}</div>}
         {chatError && <div className="error" role="alert">{chatError} Your prompt is kept below; send it again to retry.</div>}
         {usage}
         <form className="chat-form" onSubmit={event => { event.preventDefault(); void send() }}>

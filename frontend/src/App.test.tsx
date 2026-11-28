@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import * as auth from './shared/api/chatgpt-auth'
 import type { Note } from './shared/api/study-client'
 
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -193,7 +194,9 @@ describe('backend integration', () => {
     expect(fetch).toHaveBeenLastCalledWith('/api/notes/n1/', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ title: 'Backend note', content: 'Changed content' }) }))
   })
 
-  it('does not insert a late chat response into another note', async () => {
+  it('keeps a late local backend chat reply out of another note', async ({ onTestFinished }) => {
+    const local = vi.spyOn(auth, 'isLocalStudyspace').mockReturnValue(true)
+    onTestFinished(() => local.mockRestore())
     let resolveChat!: (response: Response) => void
     const fetch = vi.fn(async (url: string) => {
       if (url.endsWith('/health/')) return response({ status: 'ok', database: 'ok' })
