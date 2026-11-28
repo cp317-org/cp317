@@ -23,7 +23,7 @@ The frontend adds `react-markdown` to render Markdown safely without injecting H
 
 ## Create a study video
 
-Save a note, then open **Study tools → Video** to preview its animated recap. Select **Export video** and download the finished MP4, or WebM if that is the available browser encoder. Export uses Remotion in the browser and produces a silent 960 × 540 video. The preview and download use the same scenes. Long notes contribute up to five highlights. Students who have connected a personal ChatGPT plan can optionally choose **Draft script with ChatGPT** to send their note for a rewritten script before exporting.
+Save a note, then open **Study tools → Video** to preview its animated recap. Select **Generate video** to play the finished video right in Studyspace. Use the player to pause, seek, or replay it. The download button saves the same MP4 or WebM file. Export uses Remotion in the browser and produces a silent 960 × 540 video. The preview and download use the same scenes. Long notes contribute up to five highlights. Students who have connected a personal ChatGPT plan can optionally choose **Draft script with ChatGPT** to send their note for a rewritten script before exporting.
 
 Eligible projects can use Remotion's free license. For a company deployment that requires a paid license, set the public renderer key in `VITE_REMOTION_LICENSE_KEY` when building the frontend. [Remotion licensing](https://github.com/remotion-dev/remotion/blob/v4.0.545/LICENSE.md) · [Public license keys](https://www.remotion.dev/docs/options/license-key)
 

@@ -16,16 +16,24 @@ const plan = { selected: false, expired: false, run: vi.fn<ChatGPTPlan['run']>()
 
 afterEach(() => vi.unstubAllGlobals())
 
-it('exports without a plan, offers a downloadable file and releases it when the video closes', async () => {
-  const blob = new Blob(['video'], { type: 'video/mp4' })
+it.each(['mp4', 'webm'] as const)('plays the finished %s inline and downloads the same file', async extension => {
+  const blob = new Blob(['video'], { type: 'video/' + extension })
   const urls = { createObjectURL: vi.fn(() => 'blob:export'), revokeObjectURL: vi.fn() }
   vi.stubGlobal('URL', urls)
-  vi.mocked(exportStudyVideo).mockResolvedValueOnce({ blob, extension: 'mp4' })
+  vi.mocked(exportStudyVideo).mockResolvedValueOnce({ blob, extension })
   const { unmount } = render(<VideoPanel note={note} plan={plan} />)
   expect(screen.getByLabelText('Video preview')).toHaveTextContent('every four seconds')
-  fireEvent.click(screen.getByRole('button', { name: 'Export video' }))
-  const link = await screen.findByRole('link', { name: 'Download MP4' })
-  expect(link).toHaveAttribute('download', 'Shuttle-Timing.mp4')
+  fireEvent.click(screen.getByRole('button', { name: 'Generate video' }))
+  const link = await screen.findByRole('link', { name: 'Download ' + extension.toUpperCase() })
+  expect(link).toHaveAttribute('download', 'Shuttle-Timing.' + extension)
+  expect(link).toHaveAttribute('href', 'blob:export')
+  const video = screen.getByLabelText('Generated video for ' + note.title) as HTMLVideoElement
+  expect(video.tagName).toBe('VIDEO')
+  expect(video.getAttribute('src')).toBe(link.getAttribute('href'))
+  expect(video.autoplay && video.controls && video.playsInline && video.muted).toBe(true)
+  expect(screen.queryByLabelText('Video preview')).toBeNull()
+  fireEvent.error(video)
+  expect(screen.getByRole('status')).toHaveTextContent('You can still download it')
   expect(link).toHaveAttribute('href', 'blob:export')
   expect(plan.run).not.toHaveBeenCalled()
   unmount()
@@ -36,14 +44,14 @@ it('cancels an export and ignores its late completion', async () => {
   let finish!: (result: Awaited<ReturnType<typeof exportStudyVideo>>) => void
   vi.mocked(exportStudyVideo).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
   render(<VideoPanel note={note} plan={plan} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Export video' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Generate video' }))
   await waitFor(() => expect(exportStudyVideo).toHaveBeenCalled())
   const signal = vi.mocked(exportStudyVideo).mock.calls[0][1]
-  fireEvent.click(screen.getByRole('button', { name: 'Cancel export' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel generation' }))
   expect(signal.aborted).toBe(true)
   await act(async () => finish({ blob: new Blob(['late']), extension: 'webm' }))
   expect(screen.queryByRole('link', { name: /download/i })).toBeNull()
-  expect(screen.getByRole('button', { name: 'Export video' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Generate video' })).toBeEnabled()
 })
 
 it('drafts scene text only on request and lets the student switch back to the original', async () => {
