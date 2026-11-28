@@ -12,7 +12,7 @@ from rest_framework.test import APIClient
 from urllib3.response import HTTPResponse
 
 from . import chatgpt_oauth as oauth
-from .local_study import response_text
+from .local_study import StudyError, response_text
 from .models import LocalChatGPTRegistration, Note
 
 
@@ -126,6 +126,46 @@ class LocalStudyTests(TestCase):
         reply = Mock(headers={"Content-Type": "text/event-stream"})
         reply.stream.return_value = chunks()
         self.assertEqual(response_text(reply), "Hello")
+
+    def test_completed_json_uses_only_assistant_output_text_and_refusals(self):
+        output = [
+            {"type": "reasoning", "summary": [{"type": "summary_text", "text": "private reasoning"}]},
+            {"type": "message", "role": "user", "content": [{"type": "output_text", "text": "input"}]},
+            {"type": "message", "role": "assistant", "status": "completed", "content": [
+                {"type": "output_text", "text": "Answer."}, {"type": "refusal", "refusal": "Cannot answer part two."}]},
+        ]
+        result = {"object": "response", "status": "completed", "output": output}
+        self.http.side_effect = [models(), upstream(json.dumps(result).encode())]
+        response = self.post()
+        self.assertEqual((response.status_code, response.json()), (200, {"text": "Answer.\nCannot answer part two."}))
+        for status in ("failed", "incomplete", "in_progress", None):
+            with self.subTest(status=status), self.assertRaises(StudyError):
+                response_text(upstream(json.dumps({**result, "status": status}).encode()))
+
+    def test_split_event_prefix_and_completed_snapshot_without_deltas(self):
+        obj = {"status": "completed", "output": [{"type": "message", "role": "assistant", "content": [
+            {"type": "output_text", "text": "The interval is four seconds."}]}]}
+        terminal = {"type": "response.completed", "response": obj}
+        for mime in ("application/json", "application/octet-stream", ""):
+            with self.subTest(mime=mime):
+                reply = Mock(headers={"Content-Type": mime}, status=200)
+                reply.stream.return_value = iter([b"\n:", b" heartbeat\n\nev", b"ent: response.completed\r\ndat",
+                                                  b"a: " + json.dumps(terminal).encode() + b"\r\n\r\n"])
+                self.assertEqual(response_text(reply), "The interval is four seconds.")
+
+    def test_unrecognized_response_diagnostics_never_include_body_or_untrusted_header(self):
+        marker = "private-literal"
+        cases = [
+            (b"<html>" + marker.encode(), marker),
+            (json.dumps({marker: marker, "detail": marker}).encode(), "application/json"),
+            (b'data: {"type":' + marker.encode() + b"}\n\n", "text/plain"),
+        ]
+        for body, mime in cases:
+            with self.subTest(mime=mime), self.assertLogs("core.local_study", level="WARNING") as logs:
+                with self.assertRaises(StudyError) as ctx:
+                    response_text(upstream(body, content_type=mime))
+                self.assertNotIn(marker, str(ctx.exception))
+                self.assertNotIn(marker, str(logs.output))
 
     def test_stream_failure_and_truncation_never_return_partial_answer(self):
         partial = {"type":"response.output_text.delta", "delta":"private partial output"}

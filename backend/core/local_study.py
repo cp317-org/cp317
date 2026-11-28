@@ -3,6 +3,7 @@ import json
 import logging
 import time
 from contextlib import contextmanager
+from itertools import chain
 
 import jwt
 import urllib3
@@ -115,14 +116,24 @@ def bounded_body(reply, limit):
     return body
 
 
-def stream_events(reply):
-    pending = b""
-    data = []
+MAX_STUDY_BYTES = 4 * 1024 * 1024
+MAX_ANSWER_CHARS = 65536
+
+
+def response_chunks(reply):
     size = 0
     for chunk in reply.stream(8192, decode_content=True):
         size += len(chunk)
-        if size > 4 * 1024 * 1024:
+        if size > MAX_STUDY_BYTES:
             raise StudyError("OpenAI returned more data than the study panel can display.")
+        if chunk:
+            yield chunk
+
+
+def stream_events(chunks):
+    pending = b""
+    data = []
+    for chunk in chunks:
         lines = (pending + chunk).split(b"\n")
         pending = lines.pop()
         for line in lines:
@@ -136,23 +147,66 @@ def stream_events(reply):
                     yield json.loads(payload)
 
 
-def response_text(reply):
-    if "text/event-stream" not in reply.headers.get("Content-Type", "").lower():
-        raise StudyError("OpenAI returned an unexpected study response.")
+def visible_answer(response):
+    parts = []
+    for item in response.get("output", []):
+        if not isinstance(item, dict) or item.get("type") != "message" or item.get("role") != "assistant":
+            continue
+        if item.get("status", "completed") != "completed":
+            raise StudyError("OpenAI returned an unfinished study answer. Please try again.")
+        for part in item.get("content", []):
+            if isinstance(part, dict) and part.get("type") in ("output_text", "refusal"):
+                piece = part.get("text" if part["type"] == "output_text" else "refusal")
+                if not isinstance(piece, str):
+                    raise StudyError("OpenAI returned unreadable study text.")
+                parts.append(piece)
+    answer = "\n".join(parts).strip()
+    if len(answer) > MAX_ANSWER_CHARS:
+        raise StudyError("The answer was too long. Try a shorter question.")
+    return answer
+
+
+def json_answer(value, status, media, size):
+    if isinstance(value, dict):
+        error = value.get("error")
+        if isinstance(error, dict):
+            raise upstream_error("the study request", None, error.get("code"))
+        if value.get("object") == "response":
+            if value.get("status") != "completed":
+                raise StudyError("OpenAI returned an unfinished study answer. Please try again.")
+            answer = visible_answer(value)
+            if answer:
+                return answer
+    # Provider-supplied keys and values can contain user data. Record only known field names.
+    fields = ("object", "status", "output", "type", "response", "detail", "error", "data", "choices", "message")
+    keys = [key for key in fields if isinstance(value, dict) and key in value]
+    state = value.get("status") if isinstance(value, dict) else None
+    if state not in ("completed", "failed", "incomplete", "in_progress", "queued", "cancelled"):
+        state = "unrecognized"
+    logger.warning("OpenAI study unsupported JSON, HTTP %s, media=%s, bytes=%d, recognized keys=%s, state=%s",
+                   status, media, size, ",".join(keys) or "none", state)
+    raise StudyError(f"OpenAI returned JSON without a complete study answer (HTTP {status}). Please try again.")
+
+
+def stream_answer(chunks):
     parts = []
     length = 0
-    for event in stream_events(reply):
+    for event in stream_events(chunks):
         kind = event.get("type")
         if kind in {"response.output_text.delta", "response.refusal.delta"}:
             piece = event["delta"]
             if not isinstance(piece, str):
                 raise StudyError("OpenAI returned unreadable study text.")
             length += len(piece)
-            if length > 65536:
+            if length > MAX_ANSWER_CHARS:
                 raise StudyError("The answer was too long. Try a shorter question.")
             parts.append(piece)
         if kind == "response.completed":
-            result = "".join(parts).strip()
+            response = event.get("response", {})
+            if response.get("status", "completed") != "completed" or response.get("error"):
+                break
+            # Some servers deliver all of the assistant's text in the terminal event.
+            result = visible_answer(response) or "".join(parts).strip()
             if result:
                 return result
             break
@@ -162,6 +216,45 @@ def response_text(reply):
         if kind == "response.incomplete":
             break
     raise StudyError("The stream ended before OpenAI returned a complete study answer. Please try again.")
+
+
+def response_text(reply):
+    # Gate on the wire format, since a proxy may replace or omit Content-Type.
+    media = reply.headers.get("Content-Type", "").partition(";")[0].strip().lower()
+    known_media = ("text/event-stream", "application/json", "application/octet-stream", "text/html", "text/plain")
+    media = media if media in known_media else ("other" if media else "missing")
+    chunks = response_chunks(reply)
+    prefix = b""
+    sse_fields = (b"data:", b"event:", b":", b"id:", b"retry:")
+    for chunk in chunks:
+        head = (prefix + chunk).lstrip(b" \t\r\n")
+        prefix = head
+        if not head:
+            continue
+        if head.startswith((b"{", b"[")):
+            logger.info("OpenAI study HTTP %s, media=%s, framing=json", reply.status, media)
+            body = b"".join(chain((prefix,), chunks))
+            try:
+                return json_answer(json.loads(body), reply.status, media, len(body))
+            except (ValueError, TypeError, AttributeError, KeyError):
+                logger.warning("OpenAI study invalid JSON response, HTTP %s, media=%s, bytes=%d",
+                               reply.status, media, len(body))
+                raise StudyError("OpenAI returned unreadable study JSON. Please try again.") from None
+        if head.startswith(sse_fields):
+            logger.info("OpenAI study HTTP %s, media=%s, framing=event-stream", reply.status, media)
+            try:
+                return stream_answer(chain((head,), chunks))
+            except (ValueError, TypeError, AttributeError, KeyError):
+                logger.warning("OpenAI study malformed event stream, HTTP %s, media=%s", reply.status, media)
+                raise StudyError("OpenAI returned an unreadable study event. Please try again.") from None
+        if any(field.startswith(head) for field in sse_fields):
+            continue
+        break
+    shape = "empty" if not prefix else "HTML-like" if prefix.lstrip().startswith(b"<") else "unrecognized"
+    logger.warning("OpenAI study unsupported body, HTTP %s, media=%s, format=%s, bytes inspected=%d",
+                   reply.status, media, shape, len(prefix))
+    raise StudyError(f"OpenAI returned an unsupported study response (HTTP {reply.status}, {media}, {shape}). "
+                     "Check the Responses endpoint if this persists.")
 
 
 def study_payload(model, study):

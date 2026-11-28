@@ -124,7 +124,10 @@ LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
     "handlers": {"console": {"class": "logging.StreamHandler"}},
-    "loggers": {"core.bedrock": {"handlers": ["console"], "level": "INFO", "propagate": False}},
+    "loggers": {
+        "core.bedrock": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        "core.local_study": {"handlers": ["console"], "level": "INFO", "propagate": False},
+    },
 }
 # shortcut: local-memory throttles suit single-process development only; configure
 # a shared cache and provider quotas before a multi-worker deployment.
