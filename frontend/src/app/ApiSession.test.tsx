@@ -112,3 +112,27 @@ it('reloads the authenticated workspace when another tab switches accounts', asy
   await waitFor(() => expect(screen.getByLabelText('Note title')).toHaveValue('Bob note'))
   expect(screen.queryByDisplayValue('Alice note')).toBeNull()
 })
+
+it('opens account creation directly at /signup and clears the path after registration', async () => {
+  window.history.replaceState(null, '', '/signup')
+  try {
+    const fetch = vi.fn(async (url: string) => {
+      if (url.endsWith('/auth/me/')) return json({}, 403)
+      if (url.endsWith('/auth/register/')) return json({ user: { id: 'new', username: 'student' } })
+      if (url.endsWith('/health/')) return json({ status: 'ok', database: 'ok' })
+      return json([])
+    })
+    vi.stubGlobal('fetch', fetch)
+    render(<App />)
+    const button = await screen.findByRole('button', { name: 'Create account' })
+    expect(window.location.pathname).toBe('/signup')
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'student' } })
+    for (const label of ['Password', 'Confirm password']) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value: 'test-password' } })
+    }
+    fireEvent.click(button)
+    await screen.findByRole('button', { name: 'Sign out' })
+    expect(window.location.pathname).toBe('/')
+    expect(fetch.mock.calls.some(([path]) => path.endsWith('/auth/register/'))).toBe(true)
+  } finally { window.history.replaceState(null, '', '/') }
+})

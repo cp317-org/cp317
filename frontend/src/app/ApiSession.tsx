@@ -16,7 +16,7 @@ function notifyOtherTabs() {
 export function ApiSession({ onDemo, children }: Props) {
   const [user, setUser] = useState<SessionUser | null>(null)
   const [checking, setChecking] = useState(true)
-  const [mode, setMode] = useState<Mode>('signin')
+  const [mode, setMode] = useState<Mode>(() => window.location.pathname === '/signup' ? 'signup' : 'signin')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -52,6 +52,10 @@ export function ApiSession({ onDemo, children }: Props) {
       window.removeEventListener(SESSION_CHANGED, recheck)
     }
   }, [])
+
+  useEffect(() => {
+    if (user && window.location.pathname === '/signup') window.history.replaceState(null, '', '/')
+  }, [user])
 
   async function login() {
     setBusy(true)

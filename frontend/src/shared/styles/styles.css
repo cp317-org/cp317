@@ -124,6 +124,7 @@ svg { flex-shrink: 0; }
 .study-tabs { padding: var(--space-1); border-radius: var(--radius); background: var(--sidebar); margin-bottom: 20px; gap: var(--space-1); }
 .plan-connection { margin: 0 0 20px; padding: 12px 14px; background: var(--ground); border-radius: var(--radius); }
 .plan-connection p { margin: 0 0 10px; color: var(--muted); font-size: var(--font-small); }
+.plan-connection .pairing-code { font-family: monospace; font-size: 1.2rem; letter-spacing: 0.08em; color: var(--ink); user-select: all; }
 .plan-connection .error { margin: 10px 0 0; }
 .study-content { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .context-note { display: flex; flex-direction: column; gap: 5px; padding: 12px 14px; margin: 0 0 16px; background: var(--ground); border-radius: var(--radius); color: var(--muted); font-size: var(--font-small); overflow-wrap: anywhere; }

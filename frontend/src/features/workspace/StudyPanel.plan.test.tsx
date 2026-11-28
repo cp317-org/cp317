@@ -9,8 +9,8 @@ const note = { id: 'note', title: 'Cells', content: 'Cell division', updated_at:
 const grant = { accessToken: 'private-access-token', expiresAt: Date.now() + 60_000 }
 const question = { prompt: 'How?', options: ['Mitosis', 'Rain'], answer_index: 0, explanation: 'Mitosis is cell division.' }
 
-function setup(enabled = true) {
-  vi.spyOn(auth, 'hasChatGPTConnection').mockResolvedValue(enabled)
+function setup(enabled: boolean | 'local' = true) {
+  vi.spyOn(auth, 'getChatGPTConnectionMode').mockResolvedValue(enabled === 'local' ? 'local' : enabled ? 'hosted' : null)
   vi.spyOn(auth, 'connectChatGPT').mockResolvedValue(grant)
   const run = vi.spyOn(inference, 'runPlanStudy').mockResolvedValue('My plan answer')
   const me = vi.spyOn(study, 'getSession').mockResolvedValue({ id: 'student-a', username: 'Alice' })
@@ -111,4 +111,25 @@ it('ignores a delayed personal reply after changing Studyspace accounts', async 
   expect(run.mock.calls[0][5]?.aborted).toBe(true)
   await act(async () => resolve('Previous account reply'))
   expect(screen.queryByText('Previous account reply')).toBeNull()
+})
+
+it('shows the Studyspace code before opening a local pairing page, then removes it on cancel or success', async () => {
+  const pairing = { code: 'ABCD-2345', state: 'test-state', url: 'http://127.0.0.1/auth/openai/pair.html', expiresAt: Date.now() + 300000 }
+  const cancel = vi.spyOn(auth, 'cancelLocalPairing').mockResolvedValue(null)
+  vi.spyOn(auth, 'prepareLocalPairing').mockResolvedValue(pairing)
+  setup('local')
+  const create = await screen.findByRole('button', { name: 'Pair this Mac' })
+  fireEvent.click(create)
+  expect(await screen.findByText(pairing.code)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Summarize this note' })).toBeDisabled()
+  expect(auth.connectChatGPT).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel sign-in' }))
+  expect(screen.queryByText(pairing.code)).toBeNull()
+  expect(cancel).toHaveBeenCalledWith(pairing.state)
+  fireEvent.click(screen.getByRole('button', { name: 'Pair this Mac' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Open pairing page' }))
+  await screen.findByRole('button', { name: 'Disconnect ChatGPT' })
+  expect(auth.connectChatGPT).toHaveBeenCalledWith(expect.any(AbortSignal), pairing, expect.any(Function))
+  expect(cancel).toHaveBeenCalledTimes(1)
+  expect(screen.queryByText(pairing.code)).toBeNull()
 })

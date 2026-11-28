@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { connectChatGPT } from './chatgpt-auth'
+import { connectChatGPT, prepareLocalPairing } from './chatgpt-auth'
 
 const state = 'unique-server-state-for-this-attempt'
 const authorization_url = 'https://auth.openai.com/api/accounts/authorize?state=' + state
@@ -73,3 +73,42 @@ it('rejects a sign-in URL outside the OpenAI authentication origin', async () =>
   expect(popup.location.replace).not.toHaveBeenCalled()
   expect(fetch).toHaveBeenCalledTimes(1)
 })
+
+it('prepares a local code without opening a window, then exchanges the matching callback including its issued client ID', async () => {
+  const { popup, fetch } = setup()
+  fetch.mockResolvedValueOnce(json({ state, verification_url: '/auth/openai/pair.html', pairing_code: 'AB234C56' }))
+  const signal = new AbortController().signal
+  const pairing = await prepareLocalPairing(signal)
+  expect(pairing.code).toBe('AB23-4C56')
+  expect(window.open).not.toHaveBeenCalled()
+  let focus: (() => void) | undefined
+  const pending = connectChatGPT(signal, pairing, show => { focus = show })
+  expect(popup.location.replace).toHaveBeenCalledWith(window.location.origin + '/auth/openai/pair.html')
+  expect(fetch).toHaveBeenCalledTimes(1)
+
+  popup.closed = true
+  const replacement = { location: { replace: vi.fn() }, close: vi.fn(), closed: false }
+  vi.mocked(window.open).mockReturnValueOnce(replacement as unknown as Window)
+  focus!()
+  expect(replacement.location.replace).toHaveBeenCalledWith(pairing.url)
+  callback(popup, window.location.origin)
+  expect(fetch).toHaveBeenCalledTimes(1)
+  const event = new MessageEvent('message', {
+    data: { type: 'studyspace:chatgpt-callback', state, code: 'code', client_id: 'oaiapp_local' }, origin: window.location.origin,
+  })
+  Object.defineProperty(event, 'source', { value: replacement })
+  window.dispatchEvent(event)
+  await expect(pending).resolves.toHaveProperty('accessToken', 'per-user-token')
+  expect(fetch).toHaveBeenLastCalledWith('/api/chatgpt/exchange/', expect.objectContaining({
+    body: JSON.stringify({ state, code: 'code', client_id: 'oaiapp_local' }),
+  }))
+})
+
+it.each(['https://another.example/auth/openai/pair.html', '/auth/openai/pair.html?code=12345678', '/other'])(
+  'rejects an unexpected local verification URL %s', async url => {
+    const { fetch } = setup()
+    fetch.mockResolvedValueOnce(json({ state, verification_url: url, pairing_code: 'AB23-4C56' }))
+    await expect(prepareLocalPairing(new AbortController().signal)).rejects.toThrow(/pairing address/i)
+    expect(window.open).not.toHaveBeenCalled()
+  },
+)
