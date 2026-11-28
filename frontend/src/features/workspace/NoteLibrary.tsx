@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { VideoLibrary } from './useVideoLibrary'
 import { videoStatus } from './VideoWorkspace'
 import { Button } from '../../shared/components/Button'
@@ -7,26 +7,47 @@ import { noteDate } from '../../shared/utils/format'
 import type { Mode } from '../../shared/api/study-client'
 import { blankNote } from './useWorkspace'
 import type { WorkspaceModel } from './useWorkspace'
+import './note-search.css'
+
+function NoteExcerpt({ content, term }: { content: string; term: string }) {
+  const match = term ? content.toLowerCase().indexOf(term) : -1
+  const plainText = (text: string) => text.replace(/[#*`>]/g, '').replace(/\s+/g, ' ')
+  if (match < 0) return plainText(content).trim().slice(0, 60)
+
+  const end = match + term.length
+  const before = match <= 16 ? content.slice(0, match) : '…' + content.slice(match - 16, match).replace(/^\S*\s*/, '')
+  const after = content.slice(end, end + 44)
+  return <>{plainText(before)}<mark>{content.slice(match, end)}</mark>{plainText(after)}{end + 44 < content.length && '…'}</>
+}
 
 export function NoteLibrary({ model, mode, videos }: { model: WorkspaceModel; mode: Mode; videos: VideoLibrary }) {
   const { libraryOpen, view, notes, quizzes, setView, setSearch, search, saving, notesLoading, openNote, quizzesLoading, notesError, quizzesError, reload, filteredNotes, draft, filteredQuizzes, selectedQuiz, setSelectedQuiz, setLibraryOpen, term } = model
   const [filter, setFilter] = useState<'all' | 'saved' | 'favorites'>('all')
+  const searchField = useRef<HTMLInputElement>(null)
   const showingVideos = view === 'videos'
+  function browse(next: typeof view) {
+    setView(next)
+    setSearch('')
+    if (window.matchMedia?.('(max-width: 1100px)').matches) setLibraryOpen(true)
+  }
   const count = showingVideos ? videos.rows.length : view === 'notes' ? notes.length : quizzes.length
   const noun = showingVideos ? 'video' : view === 'notes' ? 'note' : 'quiz'
   const matches = videos.rows.filter(video => video.title.toLowerCase().includes(term) &&
     (filter === 'all' || (filter === 'saved' ? video.saved : video.favorite)))
   return (
-        <aside id="note-library" tabIndex={-1} className={`library${libraryOpen ? ' is-open' : ''}`} aria-label="Your library">
-          <div className="section-heading"><h2>Library</h2><span className="text-muted">{count} {count === 1 ? noun : noun === 'quiz' ? 'quizzes' : noun + 's'}</span></div>
+        <aside id="note-library" tabIndex={-1} className={`library${libraryOpen ? ' is-open' : ''}`} aria-label="Your library"
+          onKeyDown={event => { if (libraryOpen && event.key === 'Escape') setLibraryOpen(false) }}>
+          <div className="section-heading"><h2>Library</h2><span className="text-muted" aria-live="polite" aria-atomic="true">{view === 'notes' && term && `${filteredNotes.length} of `}{count} {count === 1 ? noun : noun === 'quiz' ? 'quizzes' : noun + 's'}</span></div>
           <div className="library-tabs" aria-label="Library view">
-            <button type="button" aria-pressed={view === 'notes'} onClick={() => { setView('notes'); setSearch('') }}>Notes</button>
-            <button type="button" aria-pressed={view === 'quizzes'} onClick={() => { setView('quizzes'); setSearch('') }}>Saved quizzes</button>
-            <button type="button" aria-pressed={showingVideos} onClick={() => { setView('videos'); setSearch('') }}>Videos</button>
+            <button type="button" aria-pressed={view === 'notes'} onClick={() => browse('notes')}>Notes</button>
+            <button type="button" aria-pressed={view === 'quizzes'} onClick={() => browse('quizzes')}>Saved quizzes</button>
+            <button type="button" aria-pressed={showingVideos} onClick={() => browse('videos')}>Videos</button>
           </div>
-          <label className="search-field"><span className="sr-only">Search {view}</span>
-            <input type="search" placeholder={`Search ${view}…`} value={search} onChange={event => setSearch(event.target.value)} />
-          </label>
+          {libraryOpen && <Button className="button quiet library-close" onClick={() => setLibraryOpen(false)}>Close library</Button>}
+          <div className={view === 'notes' ? 'search-field note-search' : 'search-field'}>
+            <input ref={searchField} type="search" aria-label={`Search ${view}`} placeholder={`Search ${view}…`} value={search} onChange={event => setSearch(event.target.value)} />
+            {view === 'notes' && search && <button type="button" className="clear-note-search" aria-label="Clear search" onClick={() => { setSearch(''); searchField.current?.focus() }}><Icon name="close" /></button>}
+          </div>
           {showingVideos ? <>
             {mode === 'api' && <>
               <label className="video-filter">Show <select value={filter} onChange={event => setFilter(event.target.value as typeof filter)}>
@@ -41,18 +62,18 @@ export function NoteLibrary({ model, mode, videos }: { model: WorkspaceModel; mo
               {!videos.loading && !videos.error && !matches.length && <p className="empty-state">{term || filter !== 'all' ? 'No videos match this view.' : 'Your generated videos will appear here.'}</p>}
             </>}
           </> : <>
-          <Button className="button secondary new-note" type="button" disabled={saving || notesLoading} onClick={() => { openNote(blankNote); setSearch('') }}>
+          {view === 'notes' && <Button className="button secondary new-note" type="button" disabled={saving || notesLoading} onClick={() => { openNote(blankNote); setSearch('') }}>
             <Icon name="plus" /> New note
-          </Button>
+          </Button>}
           {(view === 'notes' ? notesLoading : quizzesLoading) && <p className="loading-state" role="status">Loading your {view}…</p>}
           {(view === 'notes' ? notesError : quizzesError) && <div className="error" role="alert">
             <p>{view === 'notes' ? notesError : quizzesError}</p><Button className="button secondary" type="button" onClick={reload}>Retry library</Button>
           </div>}
           <ul className="library-list">
             {view === 'notes' ? filteredNotes.map(note => (
-              <li key={note.id}><button className="library-item" aria-label={`Open note ${note.title}`} aria-current={draft.id === note.id ? 'true' : undefined} disabled={saving} onClick={() => openNote(note)}>
+              <li key={note.id}><button className="library-item" aria-label={`Open note ${note.title}`} aria-describedby={term ? `note-excerpt-${note.id}` : undefined} aria-current={draft.id === note.id ? 'true' : undefined} disabled={saving} onClick={() => openNote(note)}>
                 <Icon className="item-icon" name="notes" />
-                <span className="item-copy"><strong>{note.title}</strong><small>{note.content.replace(/[#*`>]/g, '').slice(0, 60)}</small><span className="item-meta">{noteDate(note.updated_at)}</span></span>
+                <span className="item-copy"><strong>{note.title}</strong><small id={`note-excerpt-${note.id}`}><NoteExcerpt content={note.content} term={term} /></small><span className="item-meta">{noteDate(note.updated_at)}</span></span>
               </button></li>
             )) : filteredQuizzes.map(quiz => (
               <li key={quiz.id}><button className="library-item" aria-label={`Open quiz ${quiz.title}`} aria-current={selectedQuiz === quiz.id ? 'true' : undefined} onClick={() => { setSelectedQuiz(quiz.id); setLibraryOpen(false) }}>

@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { createStudyClient } from '../../shared/api/study-client'
 import type { Quiz, QuizAttempt } from '../../shared/api/study-client'
 import { SavedQuizPractice } from './SavedQuizPractice'
+
+afterEach(() => window.history.replaceState(null, ''))
 
 const quiz: Quiz = {
   id: 'quiz', note_id: 'note', title: 'Water cycle', created_at: '2026-01-01T12:00:00Z',
@@ -68,9 +70,24 @@ it('compares full attempts, labels a partial retry, and reopens missed questions
 
   fireEvent.click(screen.getByRole('button', { name: 'Review attempt 1' }))
   const review = screen.getByRole('region', { name: 'Answers for attempt 1' })
-  expect(within(review).getByRole('radio', { name: 'Melting' })).toBeChecked()
+  expect(within(review).getByRole('heading', { name: '1 missed question' })).toBeVisible()
+  expect(within(review).getByText('Your answer').nextElementSibling).toHaveTextContent('Melting')
+  expect(within(review).getByText('Correct answer').nextElementSibling).toHaveTextContent('Condensation')
   expect(within(review).getByText('Water vapor condenses into droplets.')).toBeVisible()
-  fireEvent.click(within(review).getByRole('button', { name: 'Retry missed questions' }))
+  expect(within(review).queryByText(/What turns liquid into gas/)).toBeNull()
+  fireEvent.click(within(review).getByRole('button', { name: 'Show all 2 answers' }))
+  expect(within(review).getByText('Your correct answer').nextElementSibling).toHaveTextContent('Evaporation')
+  fireEvent.click(within(review).getByRole('button', { name: 'Show missed only' }))
+  expect(within(review).queryByText('Your correct answer')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Hide attempt 1' }))
+  expect(screen.queryByRole('region', { name: 'Answers for attempt 1' })).toBeNull()
+  expect(within(rows[1]).queryByRole('button', { name: /Retry/ })).toBeNull()
+  fireEvent.click(within(rows[1]).getByRole('button', { name: 'Review attempt 3' }))
+  const perfectReview = screen.getByRole('region', { name: 'Answers for attempt 3' })
+  expect(within(perfectReview).getByRole('heading', { name: 'All answers correct' })).toBeVisible()
+  expect(within(perfectReview).getAllByText('Your correct answer')).toHaveLength(2)
+  expect(within(perfectReview).queryByRole('button')).toBeNull()
+  fireEvent.click(within(rows[3]).getByRole('button', { name: 'Retry 1 missed question from attempt 1' }))
   expect(screen.getAllByRole('group')).toHaveLength(1)
   expect(screen.getByRole('radio', { name: 'Condensation' })).toBeEnabled()
   expect(screen.getByRole('button', { name: 'Practice' })).toHaveFocus()
@@ -86,4 +103,26 @@ it('recovers failed history loads without dropping an unfinished practice answer
   expect(await screen.findByText('Complete this saved quiz to see your first score here.')).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Practice' }))
   expect(screen.getByRole('radio', { name: 'Melting' })).toBeChecked()
+})
+
+it('opens history from a result, restores the same quiz on remount, and preserves the workspace state', async () => {
+  const client = { ...createStudyClient('api'), listQuizAttempts: vi.fn().mockResolvedValue([original]), saveQuizAttempt: vi.fn().mockResolvedValue(original) }
+  window.history.replaceState({ workspaceView: 'quizzes', selectedQuizId: quiz.id }, '')
+  const { unmount } = render(<SavedQuizPractice quiz={quiz} client={client} />)
+  fireEvent.click(screen.getByRole('radio', { name: 'Evaporation' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Melting' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Check answers' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'View attempt history' }))
+  await screen.findByRole('table')
+  expect(screen.getByRole('button', { name: 'Attempt history' })).toHaveFocus()
+  expect(window.history.state).toMatchObject({ workspaceView: 'quizzes', selectedQuizId: quiz.id })
+  unmount()
+
+  const { unmount: closeOther } = render(<SavedQuizPractice quiz={{ ...quiz, id: 'different' }} client={client} />)
+  expect(screen.getByRole('button', { name: 'Practice' })).toHaveAttribute('aria-pressed', 'true')
+  closeOther()
+  render(<SavedQuizPractice quiz={quiz} client={client} />)
+  expect(await screen.findByRole('row', { name: /#1 · Full quiz/ })).toHaveTextContent('1 / 2')
+  fireEvent.click(screen.getByRole('button', { name: 'Practice' }))
+  expect(window.history.state.quizHistoryId).toBeNull()
 })

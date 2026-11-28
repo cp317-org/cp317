@@ -9,33 +9,51 @@ import { WorkspacePage, useWorkspace } from '../features/workspace'
 import { CollaborationRoutes } from './CollaborationRoutes'
 import { ApiKeysForum } from '../shared/api/apiKeys'
 
+function currentSection(mode: Mode): Section {
+  if (window.location.pathname === '/keys' && mode === 'api') return 'keys'
+  if (!/^#videos(?:\/|$)/.test(window.location.hash)) {
+    const section = new URLSearchParams(window.location.search).get('section')
+    if (section === 'discussions' || section === 'communities') return section
+  }
+  return 'workspace'
+}
+
 export function ApplicationShell({ mode, onModeChange, username, onSignOut }: { mode: Mode; onModeChange: (mode: Mode) => void; username?: string; onSignOut?: () => Promise<void> }) {
-  const [section, setSection] = useState<Section>(mode === 'api' && window.location.pathname === '/keys' ? 'keys' : 'workspace')
+  const [section, setSection] = useState<Section>(() => currentSection(mode))
   const previousSection = useRef(section)
+  const resumeEditor = useRef(false)
   useEffect(() => {
-    if (previousSection.current !== section) document.getElementById('main')?.focus()
+    if (previousSection.current !== section) {
+      const editor = section === 'workspace' && resumeEditor.current ? document.getElementById('note-content') : null
+      const focusTarget = editor ?? document.getElementById('main')
+      focusTarget?.focus()
+      resumeEditor.current = false
+    }
     previousSection.current = section
   }, [section])
   useEffect(() => {
     function openLinkedWorkspace() {
       if (/^#videos(?:\/|$)/.test(window.location.hash)) setSection('workspace')
     }
+    function restoreSection() { setSection(currentSection(mode)) }
     window.addEventListener('hashchange', openLinkedWorkspace)
-    window.addEventListener('popstate', openLinkedWorkspace)
+    window.addEventListener('popstate', restoreSection)
     return () => {
       window.removeEventListener('hashchange', openLinkedWorkspace)
-      window.removeEventListener('popstate', openLinkedWorkspace)
+      window.removeEventListener('popstate', restoreSection)
     }
-  }, [])
+  }, [mode])
   const collaborationActive = section === 'discussions' || section === 'communities'
   function navigate(next: Section) {
+    if (section === next) return
+    const url = new URL(window.location.href)
+    url.pathname = next === 'keys' ? '/keys' : '/'
+    if (next === 'discussions' || next === 'communities') url.searchParams.set('section', next)
+    else url.searchParams.delete('section')
+    url.hash = next === 'workspace' && workspace.view === 'videos'
+      ? (workspace.videoId ? `videos/${workspace.videoId}` : 'videos') : ''
+    window.history.pushState({ ...window.history.state, studyMode: mode, workspaceView: workspace.view }, '', url)
     setSection(next)
-    if (next === 'keys') window.history.replaceState(null, '', '/keys')
-    else {
-      if (window.location.pathname === '/keys') window.history.replaceState(null, '', '/')
-      if (next === 'workspace' && workspace.view === 'videos') workspace.setView('videos')
-      else if (window.location.hash.startsWith('#videos')) window.history.replaceState(null, '', window.location.pathname + window.location.search)
-    }
   }
   // Study/collaboration drafts survive navigation; the key form unmounts to clear secrets.
   const workspace = useWorkspace(mode, onSignOut)
@@ -68,8 +86,14 @@ export function ApplicationShell({ mode, onModeChange, username, onSignOut }: { 
       </div>
 
       <div hidden={!collaborationActive}>{mode === 'api' && username
-        ? <CollaborationRoutes active={collaborationActive} section={section === 'communities' ? 'communities' : 'discussions'} username={username} />
-        : collaborationActive && <main id="main" tabIndex={-1} className="community-hub"><h1>Sign in to access shared discussions</h1><p className="text-muted">Forum posts and responses are shared through the account workspace.</p><Button className="button primary" onClick={() => onModeChange('api')}>Switch to account workspace</Button></main>}</div>
+        ? <CollaborationRoutes active={collaborationActive} section={section === 'communities' ? 'communities' : 'discussions'} username={username}
+            onReturnToNote={workspace.view === 'notes' && (workspace.draft.id || workspace.dirty) ? () => {
+              resumeEditor.current = true
+              navigate('workspace')
+            } : undefined} />
+        : collaborationActive && <main id="main" tabIndex={-1} className="community-hub"><h1>Sign in to access shared discussions</h1><p className="text-muted">Forum posts and responses are shared through the account workspace.</p><Button className="button primary" onClick={() => {
+          if (canLeave()) onModeChange('api')
+        }}>Switch to account workspace</Button></main>}</div>
       {section === 'keys' && mode === 'api' && username && <main id="main" tabIndex={-1} className="community-hub"><ApiKeysForum /></main>}
       <WorkspacePage model={workspace} mode={mode} active={section === 'workspace'} onAccountVideos={() => {
         if (canLeave()) { workspace.openVideo(null); onModeChange('api') }

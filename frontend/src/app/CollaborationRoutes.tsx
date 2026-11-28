@@ -5,10 +5,10 @@ import { Icon } from '../shared/components/Icon'
 import { DiscussionsPage, DiscussionPage, CreatePostModal, useDiscussions } from '../features/discussions'
 import { CommunitiesPage, CommunityPage, CreateCommunityModal, useCommunities } from '../features/communities'
 
-type Props = { active?: boolean; section: 'discussions' | 'communities'; username?: string }
+type Props = { active?: boolean; section: 'discussions' | 'communities'; username?: string; onReturnToNote?: () => void }
 
 /** Preserves the existing state-based navigation; feature modules own their data and UI. */
-export function CollaborationRoutes({ section, username, active = true }: Props) {
+export function CollaborationRoutes({ section, username, active = true, onReturnToNote }: Props) {
   const Heading = active ? 'h1' : 'h2'
   const discussions = useDiscussions(active)
   const [reviewing, setReviewing] = useState(false)
@@ -80,11 +80,14 @@ export function CollaborationRoutes({ section, username, active = true }: Props)
     {reviewing && <ModerationPanel changed={() => { discussions.retry(); setModerationRevision(value => value + 1) }} />}
     {communities.error && <p className="error" role="alert">{communities.error} <Button onClick={communities.retry}>Retry communities</Button></p>}
     {communities.loading && <p role="status">Loading communities…</p>}
-    {(post || community) && <Button className="button quiet" onClick={() => {
-      if (post) setSelectedPost('')
-      else setSelectedCommunity('')
-      setSearch('')
-    }}>← Back to {post && community ? community.name : section}</Button>}
+    {(post || community) && <div className="community-actions">
+      <Button className="button quiet" onClick={() => {
+        if (post) setSelectedPost('')
+        else setSelectedCommunity('')
+        setSearch('')
+      }}>← Back to {post && community ? community.name : section}</Button>
+      {post && onReturnToNote && <Button onClick={onReturnToNote}>Return to note</Button>}
+    </div>}
 
     {post ? <DiscussionPage post={post} community={communities.communities.find(item => item.id === post.communityId)} model={discussions} openCommunity={openCommunity} currentUsername={username} refreshVersion={moderationRevision} />
       : community ? <CommunityPage community={community} busy={communities.busy} changed={communities.retry} join={() => { void communities.toggleMembership(community.id) }}>{feed}</CommunityPage>

@@ -2,10 +2,37 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import type { Quiz, QuizAttempt, StudyClient } from '../../shared/api/study-client'
 import { Button } from '../../shared/components/Button'
 import { QuizQuestions } from './QuizView'
+import './quiz-history.css'
 
 type Props = { quiz: Quiz; client: StudyClient }
 const attemptDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const percent = (attempt: QuizAttempt) => Math.round(100 * attempt.correct_count / attempt.total_count)
+
+function AttemptReview({ quiz, attempt, number }: { quiz: Quiz; attempt: QuizAttempt; number: number }) {
+  const missed = attempt.missed_question_ids.length
+  const [missedOnly, setMissedOnly] = useState(missed > 0)
+  const questions = quiz.questions.filter(question => Object.hasOwn(attempt.answers, question.id))
+  return <section className="attempt-detail" aria-label={`Answers for attempt ${number}`}>
+    <div className="attempt-review-heading">
+      <h3>{missedOnly ? `${missed} missed ${missed === 1 ? 'question' : 'questions'}` : missed ? 'All answers' : 'All answers correct'}</h3>
+      {missed > 0 && missed < questions.length && <Button onClick={() => setMissedOnly(!missedOnly)}>
+        {missedOnly ? `Show all ${questions.length} answers` : 'Show missed only'}
+      </Button>}
+    </div>
+    {questions.map((question, index) => {
+      const incorrect = attempt.missed_question_ids.includes(question.id)
+      if (missedOnly && !incorrect) return null
+      return <section className="attempt-answer" key={question.id}>
+        <h4>Question {index + 1} · {question.prompt}</h4>
+        <dl>
+          <div><dt>{incorrect ? 'Your answer' : 'Your correct answer'}</dt><dd>{question.options[attempt.answers[question.id]]}</dd></div>
+          {incorrect && <div><dt>Correct answer</dt><dd>{question.options[question.answer_index]}</dd></div>}
+        </dl>
+        {question.explanation && <p className="answer-explanation">{question.explanation}</p>}
+      </section>
+    })}
+  </section>
+}
 
 function QuizHistory({ quiz, client, onRetry }: Props & { onRetry: (attempt: QuizAttempt) => void }) {
   const [attempts, setAttempts] = useState<QuizAttempt[]>([])
@@ -39,17 +66,18 @@ function QuizHistory({ quiz, client, onRetry }: Props & { onRetry: (attempt: Qui
       <tbody>{attempts.map((attempt, index) => {
         const number = attempts.length - index
         const open = expanded === attempt.id
+        const missed = attempt.missed_question_ids.length
         return <Fragment key={attempt.id}>
           <tr>
             <th scope="row">#{number} · {attempt.source_attempt_id ? 'Missed questions' : 'Full quiz'}<time dateTime={attempt.created_at}>{attemptDate.format(new Date(attempt.created_at))}</time></th>
             <td>{attempt.correct_count} / {attempt.total_count}<small>{percent(attempt)}%</small></td>
-            <td><Button aria-label={`${open ? 'Hide' : 'Review'} attempt ${number}`} aria-expanded={open} onClick={() => setExpanded(open ? null : attempt.id)}>{open ? 'Hide' : 'Review'}</Button></td>
+            <td><div className="attempt-row-actions">
+              <Button aria-label={`${open ? 'Hide' : 'Review'} attempt ${number}`} aria-expanded={open} onClick={() => setExpanded(open ? null : attempt.id)}>{open ? 'Hide' : 'Review'}</Button>
+              {missed > 0 && <Button aria-label={`Retry ${missed} missed ${missed === 1 ? 'question' : 'questions'} from attempt ${number}`} onClick={() => onRetry(attempt)}>Retry {missed} missed</Button>}
+            </div></td>
           </tr>
           {open && <tr><td colSpan={3}>
-            <div className="attempt-detail" aria-label={`Answers for attempt ${number}`} role="region">
-              {attempt.missed_question_ids.length > 0 && <Button onClick={() => onRetry(attempt)}>Retry missed questions</Button>}
-              <QuizQuestions questions={quiz.questions.filter(question => Object.hasOwn(attempt.answers, question.id))} answers={attempt.answers} checked />
-            </div>
+            <AttemptReview quiz={quiz} attempt={attempt} number={number} />
           </td></tr>}
         </Fragment>
       })}</tbody>
@@ -58,16 +86,23 @@ function QuizHistory({ quiz, client, onRetry }: Props & { onRetry: (attempt: Qui
 }
 
 export function SavedQuizPractice({ quiz, client }: Props) {
-  const [view, setView] = useState<'practice' | 'history'>('practice')
+  const [view, setView] = useState<'practice' | 'history'>(() =>
+    window.history.state?.quizHistoryId === quiz.id ? 'history' : 'practice')
   const [source, setSource] = useState<QuizAttempt | null>(null)
   const [answers, setAnswers] = useState<Record<string, number>>({})
   const [result, setResult] = useState<QuizAttempt | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const practiceButton = useRef<HTMLButtonElement>(null)
+  const historyButton = useRef<HTMLButtonElement>(null)
   const requestId = useRef<string | null>(null)
   const questions = source ? quiz.questions.filter(question => source.missed_question_ids.includes(question.id)) : quiz.questions
   const complete = questions.every(question => Object.hasOwn(answers, question.id))
+
+  function show(next: 'practice' | 'history') {
+    window.history.replaceState({ ...window.history.state, quizHistoryId: next === 'history' ? quiz.id : null }, '')
+    setView(next)
+  }
 
   function start(next: QuizAttempt | null) {
     setSource(next)
@@ -75,7 +110,7 @@ export function SavedQuizPractice({ quiz, client }: Props) {
     setResult(null)
     setError('')
     requestId.current = null
-    setView('practice')
+    show('practice')
     practiceButton.current?.focus()
   }
 
@@ -98,8 +133,8 @@ export function SavedQuizPractice({ quiz, client }: Props) {
 
   return <>
     <div className="editor-tabs quiz-view-switch" aria-label="Saved quiz views">
-      <button type="button" ref={practiceButton} aria-pressed={view === 'practice'} onClick={() => setView('practice')}>Practice</button>
-      <button type="button" disabled={saving} aria-pressed={view === 'history'} onClick={() => setView('history')}>Attempt history</button>
+      <button type="button" ref={practiceButton} aria-pressed={view === 'practice'} onClick={() => show('practice')}>Practice</button>
+      <button type="button" ref={historyButton} disabled={saving} aria-pressed={view === 'history'} onClick={() => show('history')}>Attempt history</button>
     </div>
     {view === 'history' ? <QuizHistory client={client} quiz={quiz} onRetry={start} /> : <div className="quiz-view">
       {source && <p className="quiz-retry-heading"><strong>Retry missed questions</strong> · {questions.length} {questions.length === 1 ? 'question' : 'questions'}</p>}
@@ -113,6 +148,7 @@ export function SavedQuizPractice({ quiz, client }: Props) {
       <div className="quiz-actions">
         {result ? <>
           {result.missed_question_ids.length > 0 && <Button className="button primary" onClick={() => start(result)}>Retry missed questions</Button>}
+          <Button onClick={() => { show('history'); historyButton.current?.focus() }}>View attempt history</Button>
           <Button onClick={() => start(null)}>Take full quiz again</Button>
         </> : <>
           <Button className="button primary" disabled={!complete || saving} onClick={() => void submit()}>{saving ? 'Saving attempt…' : 'Check answers'}</Button>

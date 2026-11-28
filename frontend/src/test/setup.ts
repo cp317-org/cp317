@@ -11,6 +11,7 @@ HTMLDialogElement.prototype.close = function () { this.open = false }
 
 afterEach(() => {
   cleanup()
+  window.history.replaceState(null, '', '/')
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })

@@ -16,16 +16,29 @@ async function openDemo() {
 }
 
 describe('notes workspace', () => {
-  it('closes the folded library after choosing a note', async () => {
+  it('opens the phone library from Notes and returns focus after choosing a note', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
     await openDemo()
-    const toggle = screen.getByRole('button', { name: 'Library' })
-    fireEvent.click(toggle)
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Notes' }))
+    expect(screen.getByRole('button', { name: 'Close library' })).toBeVisible()
     expect(screen.getByRole('complementary', { name: 'Your library' })).toHaveFocus()
     fireEvent.click(screen.getByRole('button', { name: 'Open note Designing a REST API' }))
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: 'Close library' })).toBeNull()
     expect(screen.getByLabelText('Note title')).toHaveValue('Designing a REST API')
     expect(screen.getByRole('main')).toHaveFocus()
+  })
+
+  it('protects a demo draft at the discussion sign-in shortcut and on the return trip', async () => {
+    await openDemo()
+    fireEvent.change(screen.getByLabelText('Markdown note'), { target: { value: 'My unfinished paragraph' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Discussions' }))
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to account workspace' }))
+    expect(confirm).toHaveBeenCalledOnce()
+    await act(async () => { window.history.back() })
+    await waitFor(() => expect(screen.getByLabelText('Markdown note')).toBeVisible())
+    expect(screen.getByLabelText('Markdown note')).toHaveValue('My unfinished paragraph')
+    expect(screen.getByText('Unsaved changes')).toBeVisible()
   })
 
   it('creates, edits, searches, previews, and reopens a persisted note without a backend', async () => {
@@ -96,9 +109,8 @@ describe('notes workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check answers' }))
     expect(await screen.findByRole('status')).toHaveTextContent('2 of 2 correct')
     unmount()
-    await openDemo()
-    fireEvent.click(screen.getByRole('button', { name: 'Saved quizzes' }))
-    expect(screen.getByRole('heading', { name: 'Scrum fundamentals · practice', level: 1 })).toBeInTheDocument()
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: 'Scrum fundamentals · practice', level: 1 })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Attempt history' }))
     const history = await screen.findByRole('table', { name: 'Quiz attempts, newest first' })
     expect(within(history).getByRole('row', { name: /#1 · Full quiz/ })).toHaveTextContent('2 / 2')

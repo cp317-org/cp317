@@ -6,13 +6,12 @@ import { SavedQuizPractice } from './SavedQuizPractice'
 import type { WorkspaceModel } from './useWorkspace'
 
 export function NoteEditor({ model, active }: { model: WorkspaceModel; active: boolean }) {
-  const { view, libraryOpen, setLibraryOpen, saving, notesLoading, dirty, draft, saveNote, savedNote, editNote, preview, setPreview, saveError, saveStatus, words, activeQuiz, setView } = model
+  const { view, saving, notesLoading, dirty, draft, saveNote, savedNote, editNote, preview, setPreview, saveError, saveStatus, words, activeQuiz, setView } = model
   return (
         <main id={active ? 'main' : undefined} className="editor-panel" tabIndex={-1}>
           <header className="editor-header">
             <div className="breadcrumb"><span>Workspace</span><span aria-hidden="true">/</span>{view === 'notes' ? <h1>Notes</h1> : <strong>Practice</strong>}</div>
             <div className="editor-actions">
-              <Button className="button secondary library-toggle" aria-controls="note-library" aria-expanded={libraryOpen} onClick={() => setLibraryOpen(value => !value)}>Library</Button>
               {view === 'notes' && <>
                 <a className="button quiet study-shortcut" href="#study-tools">Study tools</a>
                 <Button className="button primary" type="button" disabled={saving || notesLoading || !dirty || !draft.title.trim() || !draft.content.trim()} onClick={() => void saveNote()}>{saving ? 'Saving…' : 'Save note'}</Button>

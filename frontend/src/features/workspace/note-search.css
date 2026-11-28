@@ -1,0 +1,35 @@
+.note-search {
+  position: relative;
+}
+
+.search-field.note-search input {
+  padding-inline-end: 44px;
+}
+
+.note-search input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.clear-note-search {
+  position: absolute;
+  inset-block: 1px;
+  inset-inline-end: 1px;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+}
+
+.clear-note-search:hover {
+  color: var(--ink);
+  background: var(--raised);
+}
+
+.library-item mark {
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-weight: 650;
+}

@@ -26,11 +26,13 @@ export function useWorkspace(mode: Mode, onSignOut?: () => Promise<void>) {
   const [notes, setNotes] = useState<Note[]>([])
   const [quizzes, setQuizzes] = useState<Quiz[]>([])
   const [draft, setDraft] = useState<NoteInput>(blankNote)
-  const [view, selectView] = useState<WorkspaceView>(() =>
-    mode === 'api' && videoFromHash() !== undefined ? 'videos' : 'notes')
+  const [view, selectView] = useState<WorkspaceView>(() => {
+    if (mode === 'api' && videoFromHash() !== undefined) return 'videos'
+    return window.history.state?.workspaceView === 'quizzes' ? 'quizzes' : 'notes'
+  })
   const [videoId, selectVideo] = useState<string | null>(() => videoFromHash() ?? null)
   const [videoNoteId, setVideoNoteId] = useState<string | null>(null)
-  const [selectedQuiz, setSelectedQuiz] = useState<string | null>(null)
+  const [selectedQuiz, selectQuiz] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [preview, setPreview] = useState(false)
   const [notesLoading, setNotesLoading] = useState(true)
@@ -56,17 +58,18 @@ export function useWorkspace(mode: Mode, onSignOut?: () => Promise<void>) {
     setNotesError('')
     setQuizzesError('')
     setQuizzes([])
-    setSelectedQuiz(null)
+    selectQuiz(null)
     void client.listNotes().then(items => {
       if (!active) return
       setNotes(items)
-      setDraft(items[0] ?? blankNote)
+      setDraft(items.find(note => note.id === window.history.state?.selectedNote) ?? items[0] ?? blankNote)
     }).catch(error => { if (active) setNotesError(errorMessage(error)) })
       .finally(() => { if (active) setNotesLoading(false) })
     void client.listQuizzes().then(items => {
       if (!active) return
       setQuizzes(current => [...current, ...items.filter(item => !current.some(saved => saved.id === item.id))])
-      setSelectedQuiz(current => current ?? items[0]?.id ?? null)
+      const restored = items.find(quiz => quiz.id === window.history.state?.selectedQuiz)
+      selectQuiz(current => current ?? restored?.id ?? items[0]?.id ?? null)
     }).catch(error => { if (active) setQuizzesError(errorMessage(error)) })
       .finally(() => { if (active) setQuizzesLoading(false) })
     return () => { active = false }
@@ -105,6 +108,11 @@ export function useWorkspace(mode: Mode, onSignOut?: () => Promise<void>) {
     navigateView(next, videoId)
   }
 
+  function setSelectedQuiz(id: string) {
+    selectQuiz(id)
+    window.history.replaceState({ ...window.history.state, selectedQuiz: id }, '')
+  }
+
   function openVideo(id: string | null, fromNote: string | null = null) {
     selectView('videos')
     selectVideo(id)
@@ -123,6 +131,7 @@ export function useWorkspace(mode: Mode, onSignOut?: () => Promise<void>) {
     if (!canLeave()) return
     setLibraryOpen(false)
     setDraft(note)
+    window.history.replaceState({ ...window.history.state, selectedNote: note.id ?? null }, '')
     setView('notes')
     setPreview(false)
     setSaveStatus('')
@@ -143,6 +152,7 @@ export function useWorkspace(mode: Mode, onSignOut?: () => Promise<void>) {
       const note = await client.saveNote({ ...draft, title: draft.title.trim() })
       setNotes(current => [note, ...current.filter(item => item.id !== note.id)])
       setDraft(note)
+      window.history.replaceState({ ...window.history.state, selectedNote: note.id }, '')
       setSaveStatus(mode === 'demo' ? 'Saved in this browser.' : 'Saved to your account.')
     } catch (error) { setSaveError(errorMessage(error)) }
     finally { setSaving(false) }
