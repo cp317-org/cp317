@@ -22,3 +22,7 @@ class APIKeyCreateThrottle(UserRateThrottle):
 
 class ChatGPTConnectThrottle(UserRateThrottle):
     scope = "chatgpt_connect"
+
+
+class ChatGPTPairThrottle(UserRateThrottle):
+    scope = "chatgpt_pair"

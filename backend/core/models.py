@@ -59,3 +59,13 @@ class ChatGPTAuthorization(models.Model):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     session_digest = models.CharField(max_length=64)
     expires_at = models.DateTimeField(db_index=True)
+    local_seed = models.CharField(max_length=43, blank=True, default="")
+    pairing_digest = models.CharField(max_length=64, unique=True, null=True)
+    local_client_id = models.CharField(max_length=255, blank=True, default="")
+
+
+class LocalChatGPTRegistration(models.Model):
+    """Verified local identity mapping. The user's browser holds the access token."""
+    owner = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, primary_key=True)
+    client_id = models.CharField(max_length=255)
+    subject = models.CharField(max_length=255)

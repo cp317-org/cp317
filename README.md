@@ -29,6 +29,19 @@ Deploy the Django OAuth endpoints and their database migration along with the ma
 
 To check a live registration, sign in to Studyspace, save a note with the text “In this example, a blue token counts as three points,” connect the test user's plan, and ask “How many points does a blue token count for?” The response should say three. Check the connected app in ChatGPT usage settings, then disconnect in Studyspace.
 
+### Pair a personal installation on your Mac
+
+Start the API and frontend on loopback with a local database and a private study workspace. The frontend must bind to the literal address `127.0.0.1`. Configure these values in the **local Django process** before running migrations and starting it:
+
+```sh
+export DJANGO_DEBUG=true
+export STUDYSPACE_LOCAL_CHATGPT=1
+export STUDYSPACE_LOCAL_ORIGIN=http://127.0.0.1:15173
+export STUDYSPACE_LOCAL_STATE_DIR="$HOME/.studyspace/chatgpt"
+```
+
+Use the matching Vite frontend and route its `/api` proxy to the local Django server. In the account workspace, choose **Pair this Mac**, copy the Studyspace code, then open the pairing page. Enter the code there and complete OpenAI consent. A successful first sign-in registers Studyspace for the selected ChatGPT workspace. The host identifier stays in the private state directory, and the app stores the issued client ID and verified subject for that local Studyspace user. The tab holds the short-lived access token. Reloading the tab requires reconnecting. [OpenAI’s personal project guide](https://developers.openai.com/cookbook/articles/sign-in-with-chatgpt)
+
 ## Start locally
 
 Install **Node.js 24** and **Docker with Compose v2**. Keep Docker running. Node packages and containers are installed locally; no VPS is needed to develop.

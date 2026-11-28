@@ -17,8 +17,9 @@ from django.views.decorators.debug import sensitive_variables
 from rest_framework.decorators import api_view, throttle_classes
 from rest_framework.response import Response
 
-from .models import ChatGPTAuthorization
-from .throttles import ChatGPTConnectThrottle
+from . import local_chatgpt
+from .models import ChatGPTAuthorization, LocalChatGPTRegistration
+from .throttles import ChatGPTConnectThrottle, ChatGPTPairThrottle
 
 # Production endpoints published at https://auth.openai.com/.well-known/openid-configuration.
 ISSUER = "https://auth.openai.com"
@@ -29,6 +30,9 @@ SCOPES = ("openid", "resource.invoke", "chatgpt.tokens.use.direct")
 JWKS = jwt.PyJWKClient(ISSUER + "/.well-known/jwks.json", timeout=5)
 HTTP = urllib3.PoolManager()
 CALLBACK_PATH = "/auth/openai/callback.html"
+LOCAL_SCOPES = ("openid", "profile", "email", "offline_access", "resource.invoke", "chatgpt.tokens.use.direct")
+DYNAMIC_CLIENT = "dynamic_agent_client"
+PAIRING_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 
 
 def configured():
@@ -65,9 +69,35 @@ def challenge(verifier):
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 
+def local_state(seed):
+    raw = bytes.fromhex(digest("local-state", seed))
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def pending(request):
+    return ChatGPTAuthorization.objects.filter(
+        owner=request.user, session_digest=digest("session", request.session.session_key),
+        expires_at__gt=timezone.now(),
+    )
+
+
+def authorization_url(state, client, redirect_uri, scopes, extra=None):
+    query = urlencode({
+        "response_type": "code", "client_id": client, "redirect_uri": redirect_uri,
+        "scope": " ".join(scopes), "resource": RESOURCE, "state": state,
+        "nonce": digest("nonce", state), "code_challenge": challenge(digest("verifier", state)),
+        "code_challenge_method": "S256", **(extra or {}),
+    })
+    return AUTHORIZE_URL + "?" + query
+
+
 @never_cache
 @api_view(["GET"])
 def config(request):
+    if settings.STUDYSPACE_LOCAL_CHATGPT:
+        if local_chatgpt.is_local_request(request):
+            return Response({"enabled": True, "local_pairing": True})
+        return Response({"enabled": False})
     return Response({"enabled": configured()})
 
 
@@ -75,57 +105,101 @@ def config(request):
 @api_view(["POST"])
 @throttle_classes([ChatGPTConnectThrottle])
 def connect(request):
-    if not configured():
+    local = settings.STUDYSPACE_LOCAL_CHATGPT
+    if (local and not local_chatgpt.is_local_request(request)) or (not local and not configured()):
         return unavailable()
-    state = secrets.token_urlsafe(32)
     now = timezone.now()
     ChatGPTAuthorization.objects.filter(expires_at__lte=now).delete()
+    seed = secrets.token_urlsafe(32) if local else ""
+    state = local_state(seed) if local else secrets.token_urlsafe(32)
+    local_fields = {}
+    if local:
+        code = "".join(secrets.choice(PAIRING_ALPHABET) for _ in range(8))
+        client_id = LocalChatGPTRegistration.objects.filter(owner=request.user).values_list("client_id", flat=True).first()
+        retry = request.session.get("chatgpt_local_retry", {})
+        if not client_id and retry.get("expires", 0) > now.timestamp() and retry.get("owner") == str(request.user.pk):
+            client_id = retry.get("client")
+        local_fields = {"local_seed": seed, "pairing_digest": digest("pair", code), "local_client_id": client_id or ""}
     ChatGPTAuthorization.objects.create(
-        state_digest=digest("state", state),
-        owner=request.user,
+        state_digest=digest("state", state), owner=request.user,
         session_digest=digest("session", request.session.session_key),
-        expires_at=now + timedelta(minutes=10),
+        expires_at=now + timedelta(minutes=5 if local else 10), **local_fields,
     )
-    # Derive independent proofs using Django's secret. Stolen state or a database
-    # snapshot alone cannot recover the PKCE verifier.
-    query = urlencode({
-        "response_type": "code",
-        "client_id": settings.CHATGPT_OAUTH_CLIENT_ID,
-        "redirect_uri": settings.CHATGPT_OAUTH_REDIRECT_URI,
-        "scope": " ".join(SCOPES),
-        "resource": RESOURCE,
-        "state": state,
-        "nonce": digest("nonce", state),
-        "code_challenge": challenge(digest("verifier", state)),
-        "code_challenge_method": "S256",
-    })
-    return Response({"authorization_url": AUTHORIZE_URL + "?" + query, "state": state})
+    if local:
+        return Response({"state": state, "pairing_code": code[:4] + "-" + code[4:],
+                         "verification_url": settings.STUDYSPACE_LOCAL_ORIGIN + "/auth/openai/pair.html"})
+    url = authorization_url(state, settings.CHATGPT_OAUTH_CLIENT_ID, settings.CHATGPT_OAUTH_REDIRECT_URI, SCOPES)
+    return Response({"authorization_url": url, "state": state})
 
 
-def verify_identity(encoded, nonce):
+@never_cache
+@api_view(["POST"])
+@throttle_classes([ChatGPTPairThrottle])
+def pair(request):
+    if not local_chatgpt.is_local_request(request):
+        return unavailable()
+    value = request.data.get("pairing_code") if isinstance(request.data, dict) else None
+    invalid = Response({"detail": "That Studyspace pairing code expired or does not match this session."}, status=400)
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z2-9]{4}-?[A-Za-z2-9]{4}", value):
+        return invalid
+    candidate = digest("pair", value.replace("-", "").upper())
+    attempt = pending(request).filter(pairing_digest=candidate).first()
+    if not attempt:
+        return invalid
+    try:
+        host = local_chatgpt.host_id()
+    except (OSError, ValueError):
+        return Response({"detail": "Studyspace could not open its private local registration directory."}, status=503)
+    # Clear the one-time code only if this session still owns an unexpired, unclaimed attempt.
+    if not pending(request).filter(pk=attempt.pk, pairing_digest=candidate).update(
+            pairing_digest=None, expires_at=timezone.now() + timedelta(minutes=10)):
+        return invalid
+    extra = {"ext_agent_host_id": host}
+    if not attempt.local_client_id:
+        extra["agent_name_hint"] = "Studyspace"
+    return Response({"authorization_url": authorization_url(
+        local_state(attempt.local_seed), attempt.local_client_id or DYNAMIC_CLIENT,
+        settings.STUDYSPACE_LOCAL_ORIGIN + "/auth/callback", LOCAL_SCOPES, extra)})
+
+
+@never_cache
+@api_view(["POST"])
+def cancel(request):
+    if not local_chatgpt.is_local_request(request):
+        return unavailable()
+    state = request.data.get("state") if isinstance(request.data, dict) else None
+    if not isinstance(state, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", state):
+        return Response({"detail": "Invalid sign-in attempt."}, status=400)
+    pending(request).filter(state_digest=digest("state", state)).exclude(local_seed="").delete()
+    return Response(status=204)
+
+
+def verify_identity(encoded, nonce, client):
     header = jwt.get_unverified_header(encoded)
     if header.get("alg") != "RS256" or not isinstance(header.get("kid"), str) or not header["kid"]:
         raise jwt.InvalidTokenError()
     key = JWKS.get_signing_key(header["kid"]).key
-    claims = jwt.decode(encoded, key, algorithms=["RS256"], audience=settings.CHATGPT_OAUTH_CLIENT_ID,
+    claims = jwt.decode(encoded, key, algorithms=["RS256"], audience=client,
                         issuer=ISSUER, leeway=5, options={"require": ["iss", "sub", "aud", "exp", "iat", "nonce"]})
     audience = claims["aud"]
     azp = claims.get("azp")
-    if (azp is not None or isinstance(audience, list) and len(audience) > 1) and azp != settings.CHATGPT_OAUTH_CLIENT_ID:
+    if (azp is not None or isinstance(audience, list) and len(audience) > 1) and azp != client:
         raise jwt.InvalidTokenError()
     if not isinstance(claims["sub"], str) or not claims["sub"] or not isinstance(claims["nonce"], str):
         raise jwt.InvalidTokenError()
-    if not constant_time_compare(claims["nonce"], nonce):
+    if len(claims["sub"]) > 255 or not constant_time_compare(claims["nonce"], nonce):
         raise jwt.InvalidTokenError()
+    return claims["sub"]
 
 
 @sensitive_variables()
-def redeem(code, state):
-    method = settings.CHATGPT_OAUTH_TOKEN_AUTH_METHOD
-    client = settings.CHATGPT_OAUTH_CLIENT_ID
+def redeem(code, state, local_owner=None, issued_client=None):
+    local = local_owner is not None
+    method = "none" if local else settings.CHATGPT_OAUTH_TOKEN_AUTH_METHOD
+    client = issued_client if local else settings.CHATGPT_OAUTH_CLIENT_ID
     form = {
         "grant_type": "authorization_code",
-        "redirect_uri": settings.CHATGPT_OAUTH_REDIRECT_URI,
+        "redirect_uri": settings.STUDYSPACE_LOCAL_ORIGIN + "/auth/callback" if local else settings.CHATGPT_OAUTH_REDIRECT_URI,
         "resource": RESOURCE,
         "code_verifier": digest("verifier", state),
         "code": code,
@@ -159,7 +233,12 @@ def redeem(code, state):
                 or type(lifetime) is not int or lifetime <= 0
                 or str(tokens.get("token_type", "")).lower() != "bearer"):
             raise ValueError()
-        verify_identity(identity, digest("nonce", state))
+        subject = verify_identity(identity, digest("nonce", state), client)
+        if local:
+            record, _ = LocalChatGPTRegistration.objects.get_or_create(
+                owner=local_owner, defaults={"client_id": client, "subject": subject})
+            if record.client_id != client or record.subject != subject:
+                return Response({"detail": "This ChatGPT identity does not match the linked Studyspace account."}, status=403)
     except (jwt.PyJWTError, ValueError, TypeError, OverflowError):
         return Response({"detail": "Studyspace could not verify the OpenAI sign-in response. Connect again."}, status=502)
     except urllib3.exceptions.HTTPError:
@@ -171,7 +250,8 @@ def redeem(code, state):
 @api_view(["POST"])
 @sensitive_variables()
 def exchange(request):
-    if not configured():
+    local = settings.STUDYSPACE_LOCAL_CHATGPT
+    if (local and not local_chatgpt.is_local_request(request)) or (not local and not configured()):
         return unavailable()
     body = request.data
     if not isinstance(body, dict):
@@ -184,12 +264,31 @@ def exchange(request):
 
     # A conditional DELETE claims the transaction atomically, even across workers.
     # A callback from a different user or a fresh login cannot consume the grant.
-    consumed, _ = ChatGPTAuthorization.objects.filter(
-        state_digest=digest("state", state),
-        session_digest=digest("session", request.session.session_key),
-        owner=request.user,
-        expires_at__gt=timezone.now(),
-    ).delete()
+    candidates = pending(request).filter(state_digest=digest("state", state), pairing_digest__isnull=True)
+    if local:
+        candidates = candidates.exclude(local_seed="")
+        attempt = candidates.first()
+        if not attempt:
+            return Response({"detail": "Pair this local Studyspace session again."}, status=400)
+        issued_client = body.get("client_id", attempt.local_client_id)
+        if (not isinstance(issued_client, str) or not re.fullmatch(r"oaiapp_[A-Za-z0-9_-]{1,248}", issued_client)
+                or (attempt.local_client_id and attempt.local_client_id != issued_client)):
+            return Response({"detail": "OpenAI did not return the expected Studyspace registration."}, status=400)
+    else:
+        candidates = candidates.filter(local_seed="")
+    consumed, _ = candidates.delete()
     if not consumed:
         return Response({"detail": "This sign-in attempt expired or belongs to a different session. Connect again."}, status=400)
-    return redeem(code, state)
+    if not local:
+        return redeem(code, state)
+    result = redeem(code, state, request.user, issued_client)
+    if result.status_code == 400:
+        # A failed code cannot be reused. Keep only its provisional client identifier,
+        # scoped to this login, so a fresh PKCE transaction can reauthorize it.
+        request.session["chatgpt_local_retry"] = {
+            "client": issued_client, "owner": str(request.user.pk),
+            "expires": (timezone.now() + timedelta(minutes=10)).timestamp(),
+        }
+    elif result.status_code == 200:
+        request.session.pop("chatgpt_local_retry", None)
+    return result
