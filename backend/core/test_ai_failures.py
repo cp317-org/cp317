@@ -1,13 +1,21 @@
+import json
+import os
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Event
+from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.test import SimpleTestCase, TestCase, override_settings
 import boto3
-from botocore.exceptions import ClientError, NoCredentialsError, ReadTimeoutError
+from botocore.exceptions import ClientError, CredentialRetrievalError, NoCredentialsError, ReadTimeoutError
 from botocore.stub import Stubber
 from rest_framework.test import APIClient
+
+from resources.storage import s3_client
 
 from . import bedrock
 from .models import Note, Quiz
@@ -198,7 +206,7 @@ class BedrockTests(SimpleTestCase):
 
 class BedrockClientTests(SimpleTestCase):
     def test_client_uses_sdk_workload_chain_and_one_bounded_attempt(self):
-        with patch("core.bedrock.boto3.Session") as session:
+        with patch.dict(os.environ, {"AWS_CREDENTIAL_MODE": ""}), patch("core.bedrock.boto3.Session") as session:
             session.return_value.client.return_value = object()
             bedrock._client.cache_clear()
             self.addCleanup(bedrock._client.cache_clear)
@@ -211,3 +219,43 @@ class BedrockClientTests(SimpleTestCase):
             self.assertEqual(kwargs["config"].read_timeout, 10)
             self.assertEqual(kwargs["config"].signature_version, "v4")
             self.assertTrue(kwargs["config"].ignore_configured_endpoint_urls)
+
+    def test_dedicated_inference_profile_and_existing_s3_environment_sign_as_separate_identities(self):
+        # Exercise the pinned SDK's actual credential resolution and signing, entirely offline.
+        with TemporaryDirectory() as directory:
+            profile = Path(directory) / "config"
+            key_file = Path(directory) / "workload.json"
+            shared = Path(directory) / "credentials"
+            key_file.write_text(json.dumps({
+                "Version": 1, "AccessKeyId": "inference-test-key", "SecretAccessKey": "test-process-secret",
+                "SessionToken": "test-process-token", "Expiration": "2099-01-01T00:00:00Z",
+            }))
+            profile.write_text(f'[profile cp317-production]\ncredential_process = "{sys.executable}" -m json.tool "{key_file}"\n')
+            environment = {
+                "AWS_CREDENTIAL_MODE": "bedrock-iot", "AWS_CONFIG_FILE": str(profile),
+                "AWS_SHARED_CREDENTIALS_FILE": str(shared), "AWS_EC2_METADATA_DISABLED": "true",
+                "AWS_ACCESS_KEY_ID": "storage-test-key", "AWS_SECRET_ACCESS_KEY": "test-storage-secret",
+            }
+            with patch.dict(os.environ, environment, clear=True), patch.object(boto3, "DEFAULT_SESSION", None):
+                for clients in (s3_client, bedrock._client):
+                    clients.cache_clear()
+                    self.addCleanup(clients.cache_clear)
+                storage = s3_client()
+                inference = bedrock._client("us-east-2", 10)
+                self.addCleanup(storage.close)
+                self.addCleanup(inference.close)
+                s3_url = storage.generate_presigned_url("get_object", Params={"Bucket": "test-bucket", "Key": "test"})
+                bedrock_url = inference.generate_presigned_url("list_async_invokes")
+                s3_query = parse_qs(urlsplit(s3_url).query)
+                bedrock_query = parse_qs(urlsplit(bedrock_url).query)
+                self.assertEqual(s3_query["X-Amz-Credential"][0].split("/")[0], "storage-test-key")
+                self.assertNotIn("X-Amz-Security-Token", s3_query)
+                self.assertEqual(bedrock_query["X-Amz-Credential"][0].split("/")[0], "inference-test-key")
+                self.assertEqual(bedrock_query["X-Amz-Security-Token"], ["test-process-token"])
+
+                # A shadowing static credential file cannot silently replace the certificate identity.
+                shared.write_text("[cp317-production]\naws_access_key_id=shadow-test-key\n"
+                                  "aws_secret_access_key=test-shadow-secret\n")
+                bedrock._client.cache_clear()
+                with self.assertRaises(CredentialRetrievalError):
+                    bedrock._client("us-east-2", 10)

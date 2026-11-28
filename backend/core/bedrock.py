@@ -1,6 +1,7 @@
 """Generate study material through Amazon Nova in the project's selected Region."""
 
 import logging
+import os
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -10,7 +11,9 @@ from threading import BoundedSemaphore
 
 import boto3
 from botocore.config import Config
-from botocore.exceptions import BotoCoreError, ClientError, ConnectTimeoutError, ReadTimeoutError
+from botocore.exceptions import (
+    BotoCoreError, ClientError, ConnectTimeoutError, CredentialRetrievalError, ReadTimeoutError,
+)
 from django.conf import settings
 
 logger = logging.getLogger(__name__)
@@ -91,8 +94,15 @@ def operation(name):
 
 @lru_cache(maxsize=1)
 def _client(region, timeout):
-    # The default credential chain refreshes the production workload's process credentials.
-    return boto3.Session().client("bedrock-runtime", region_name=region, config=Config(
+    if os.environ.get("AWS_CREDENTIAL_MODE") == "bedrock-iot":
+        # Select the certificate profile for inference while S3 keeps its existing credential chain.
+        session = boto3.Session(profile_name="cp317-production")
+        credentials = session.get_credentials()
+        if credentials is None or credentials.method != "custom-process":
+            raise CredentialRetrievalError(provider="cp317-production", error_msg="Expected workload process credentials.")
+    else:
+        session = boto3.Session()
+    return session.client("bedrock-runtime", region_name=region, config=Config(
         signature_version="v4", ignore_configured_endpoint_urls=True,
         connect_timeout=min(5, timeout), read_timeout=timeout,
         retries={"mode": "standard", "total_max_attempts": 1},
