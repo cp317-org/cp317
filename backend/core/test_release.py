@@ -42,6 +42,20 @@ class ReleaseConfigurationTests(SimpleTestCase):
             call_command("check_release", require_ai=True, stdout=output)
             self.assertNotIn("private-provider-value", output.getvalue())
 
+    @override_settings(BEDROCK_MODEL_ID="us.example.test-model-v1:0", BEDROCK_REGION="us-east-1")
+    def test_bedrock_alone_satisfies_ai_acceptance(self):
+        output = StringIO()
+        call_command("check_release", require_ai=True, stdout=output)
+        self.assertIn("Bedrock serves users in the 'bedrock' group", output.getvalue())
+        self.assertNotIn("AI is disabled", output.getvalue())
+
+    def test_rejects_malformed_bedrock_settings(self):
+        for values in ({"BEDROCK_MODEL_ID": "model id with spaces"},
+                       {"BEDROCK_MODEL_ID": "us.example.test-model-v1:0", "BEDROCK_REGION": "N. Virginia"}):
+            with self.subTest(values=values), override_settings(**values), \
+                    self.assertRaisesMessage(CommandError, "Set BEDROCK_MODEL_ID"):
+                call_command("check_release")
+
     @override_settings(GEMINI_MODEL="configured-model")
     def test_ai_can_use_personal_keys_without_a_shared_provider_key(self):
         output = StringIO()

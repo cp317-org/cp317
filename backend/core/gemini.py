@@ -159,25 +159,35 @@ def explain_note(note_content, messages, *, api_key=None):
         )
         for message in messages
     )
-    text = _generate(contents, api_key=api_key)
+    return assistant_reply(_generate(contents, api_key=api_key))
+
+
+def assistant_reply(text):
+    """Shape any provider's reply text as the chat API's assistant message."""
     if len(text) > 12_000:
         raise AIError()
     return {"role": "assistant", "content": text}
 
 
+QUIZ_PROMPT = (
+    "Create exactly five multiple-choice practice questions about this note. "
+    "Each question needs one correct answer, its zero-based answer_index, and an explanation. "
+    "Return a short title and questions.\n\nStudy note:\n"
+)
+
+
 def generate_quiz(note_content, *, api_key=None):
     """Produce a draft with stable local question IDs; persistence is a separate action."""
-    text = _generate(
-        "Create exactly five multiple-choice practice questions about this note. "
-        "Each question needs one correct answer, its zero-based answer_index, and an explanation. "
-        "Return a short title and questions.\n\nStudy note:\n" + note_content,
-        quiz=True,
-        api_key=api_key,
-    )
+    text = _generate(QUIZ_PROMPT + note_content, quiz=True, api_key=api_key)
     try:
         data = json.loads(text)
     except ValueError as exc:
         raise AIError() from exc
+    return quiz_draft(data)
+
+
+def quiz_draft(data):
+    """Check any provider's quiz shape and give its questions stable local IDs."""
     if not isinstance(data, dict) or not isinstance(data.get("questions"), list) or len(data["questions"]) != 5:
         raise AIError()
     for index, question in enumerate(data["questions"], start=1):

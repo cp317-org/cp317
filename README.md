@@ -2,7 +2,7 @@
 
 CP317 web application for Markdown notes, AI study support, practice quizzes, communities, and discussion resources.
 
-This project uses React, Vite, and TypeScript for the frontend; Django 5.2 and Django REST Framework for the backend; and PostgreSQL for data. The application supports account registration and sign-in, private notes and saved quizzes, persistent public/private communities, memberships, threaded discussions, reporting and moderation, and Markdown/PDF resource sharing. Gemini chat and quiz services run on the backend with validation, deadlines, and capacity limits.
+This project uses React, Vite, and TypeScript for the frontend; Django 5.2 and Django REST Framework for the backend; and PostgreSQL for data. The application supports account registration and sign-in, private notes and saved quizzes, persistent public/private communities, memberships, threaded discussions, reporting and moderation, and Markdown/PDF resource sharing. Chat and quiz services run on the backend with Gemini, or with Amazon Bedrock for users an operator chooses (see the [runbook](documentation/deployment.md#amazon-bedrock-for-chosen-users)), and include validation, deadlines, and capacity limits.
 
 An earlier core release is [deployed on AWS](https://production.d3j5now5dnu5kv.amplifyapp.com). The Sprint 2 changes are under review in [PR #13](https://github.com/cp317-org/cp317/pull/13); the live link does not establish that those features are deployed. See [Sprint 2 readiness](documentation/sprint-2-readiness.md) for code evidence, validation, and the remaining cloud checks.
 

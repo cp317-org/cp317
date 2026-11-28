@@ -112,11 +112,21 @@ GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip()
 GEMINI_TIMEOUT_SECONDS = float(os.environ.get("GEMINI_TIMEOUT_SECONDS", "60"))
 if not 0 < GEMINI_TIMEOUT_SECONDS <= 120:
     raise ImproperlyConfigured("GEMINI_TIMEOUT_SECONDS must be greater than zero and at most 120.")
+# Optional Amazon Bedrock for users in the "bedrock" group (manage.py bedrock_access).
+# An empty model ID turns it off; requests use the server's AWS credentials.
+BEDROCK_MODEL_ID = os.environ.get("BEDROCK_MODEL_ID", "").strip()
+BEDROCK_REGION = os.environ.get("BEDROCK_REGION", "us-east-1").strip()
+BEDROCK_TIMEOUT_SECONDS = float(os.environ.get("BEDROCK_TIMEOUT_SECONDS", "60"))
+if not 0 < BEDROCK_TIMEOUT_SECONDS <= 120:
+    raise ImproperlyConfigured("BEDROCK_TIMEOUT_SECONDS must be greater than zero and at most 120.")
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
     "handlers": {"console": {"class": "logging.StreamHandler"}},
-    "loggers": {"core.gemini": {"handlers": ["console"], "level": "INFO", "propagate": False}},
+    "loggers": {
+        "core.gemini": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        "core.bedrock": {"handlers": ["console"], "level": "INFO", "propagate": False},
+    },
 }
 # shortcut: local-memory throttles suit single-process development only; configure
 # a shared cache and provider quotas before a multi-worker deployment.

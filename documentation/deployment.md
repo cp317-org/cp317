@@ -286,6 +286,39 @@ No frontend rebuild is needed for these backend-only values. For local developme
 
 Verify with a short, non-sensitive note: sign in, request an explanation and follow-up, generate a quiz, save it, then sign out/in and reopen the note and quiz. Check correctness manually and confirm second-user isolation. Measure actual response times through Amplify. The application bounds provider work with `GEMINI_TIMEOUT_SECONDS` (60 seconds by default, at most 120), disables automatic provider retries, and permits two concurrent AI operations per process. Gunicorn has four threads and a 180-second worker timeout. Measure the Amplify/proxy request limit separately; local tests do not establish it. Record real-provider evidence separately from mocked tests and from the core-app deployment.
 
+## Amazon Bedrock for chosen users
+
+Operators can let specific users run chat and quizzes on Amazon Bedrock, billed to the AWS account, instead of Gemini. Users in the Django group `bedrock` use Bedrock even if they saved a Gemini key. Everyone else keeps the Gemini behaviour above. The existing AI throttles apply to both (10 requests per minute and 60 per hour, per user).
+
+1. In the Bedrock console, in `us-east-1`, open a chat playground with the chosen model and send one test message. Complete any use-case form AWS shows; Anthropic models need it once per account. Copy the model's **inference profile ID**, for example one starting `us.`, from the cross-Region inference page.
+2. Give the IAM user whose keys are in the server environment `bedrock:InvokeModel` on that model's inference profile and foundation-model ARNs. For Anthropic models:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [{
+       "Sid": "CP317BedrockInvoke",
+       "Effect": "Allow",
+       "Action": "bedrock:InvokeModel",
+       "Resource": [
+         "arn:aws:bedrock:*:*:inference-profile/*anthropic.*",
+         "arn:aws:bedrock:*::foundation-model/anthropic.*"
+       ]
+     }]
+   }
+   ```
+
+3. Set `BEDROCK_MODEL_ID` and `BEDROCK_REGION` in `/etc/cp317/production.env`, then deploy or run `restart-backend`. `check_release` validates their format but cannot prove model access.
+4. Manage access in the running backend container. Usernames are case-insensitive, and nothing changes if any name is unknown:
+
+   ```sh
+   sudo docker exec cp317-production-backend-1 python manage.py bedrock_access grant USERNAME
+   sudo docker exec cp317-production-backend-1 python manage.py bedrock_access revoke USERNAME
+   sudo docker exec cp317-production-backend-1 python manage.py bedrock_access list
+   ```
+
+Bedrock requests use `BEDROCK_TIMEOUT_SECONDS` (60 by default, at most 120) and no automatic retries. Logs record only the operation (`bedrock_chat` or `bedrock_quiz`), its outcome, and AWS error codes. Set an AWS Budgets alert, because each granted user's requests are billed to the account.
+
 
 ## Sprint 2 release gates
 

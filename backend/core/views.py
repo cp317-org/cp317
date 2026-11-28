@@ -6,7 +6,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import gemini
+from . import bedrock, gemini
 from .auth_crypto import KeyStorageError, build_aad, decrypt_api_key
 from .models import Note, Quiz, UserAPI
 from .serializers import (
@@ -64,17 +64,23 @@ class NoteUpdateView(generics.UpdateAPIView):
 
 
 class NoteChatView(APIView):
-    """Authorize the saved note before sending validated study material to Gemini."""
+    """Authorize the saved note before sending validated study material to the user's AI provider."""
     throttle_classes = [AIBurstThrottle, AIHourlyThrottle]
 
     def post(self, request, pk):
         note = get_object_or_404(Note.objects.filter(owner=request.user), pk=pk)
         payload = ChatRequestSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
-        with gemini.operation("chat"):
-            api_key = _user_gemini_key(request.user)
-            key_options = {"api_key": api_key} if api_key is not None else {}
-            reply = gemini.explain_note(note.content, payload.validated_data["messages"], **key_options)
+        messages = payload.validated_data["messages"]
+        use_bedrock = bedrock.enabled_for(request.user)
+        with gemini.operation("bedrock_chat" if use_bedrock else "chat"):
+            if use_bedrock:
+                # Operator-granted access on the server's AWS account; no saved key is used.
+                reply = bedrock.explain_note(note.content, messages)
+            else:
+                api_key = _user_gemini_key(request.user)
+                key_options = {"api_key": api_key} if api_key is not None else {}
+                reply = gemini.explain_note(note.content, messages, **key_options)
             output = ChatMessageSerializer(data=reply)
             if not output.is_valid() or output.validated_data["role"] != "assistant":
                 raise gemini.AIError()
@@ -89,10 +95,14 @@ class GenerateQuizView(APIView):
         note = get_object_or_404(Note.objects.filter(owner=request.user), pk=pk)
         payload = GenerateQuizRequestSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
-        with gemini.operation("quiz"):
-            api_key = _user_gemini_key(request.user)
-            key_options = {"api_key": api_key} if api_key is not None else {}
-            generated = gemini.generate_quiz(note.content, **key_options)
+        use_bedrock = bedrock.enabled_for(request.user)
+        with gemini.operation("bedrock_quiz" if use_bedrock else "quiz"):
+            if use_bedrock:
+                generated = bedrock.generate_quiz(note.content)
+            else:
+                api_key = _user_gemini_key(request.user)
+                key_options = {"api_key": api_key} if api_key is not None else {}
+                generated = gemini.generate_quiz(note.content, **key_options)
             draft = QuizDraftSerializer(data={**generated, "note_id": str(note.pk)})
             # Invalid provider output is a gateway error, not a client validation error.
             if not draft.is_valid():

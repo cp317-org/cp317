@@ -9,6 +9,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 from core.auth_crypto import KeyStorageError, validate_local_kek
+from core.bedrock import GROUP as BEDROCK_GROUP
 from resources.storage import BUCKET_REGIONS
 
 
@@ -81,14 +82,21 @@ class Command(BaseCommand):
         if (not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", bucket) or ".." in bucket
                 or re.fullmatch(r"[0-9.]+", bucket) or placeholder(bucket)):
             problems.append("Set S3_BUCKET_NAME to the private study-resource bucket.")
-        configured = bool(settings.GEMINI_MODEL)
-        if (settings.GEMINI_API_KEY or options["require_ai"]) and not configured:
-            problems.append("Set GEMINI_MODEL before AI acceptance; users supply saved keys or GEMINI_API_KEY supplies the explicit server fallback.")
+        gemini_configured = bool(settings.GEMINI_MODEL)
+        bedrock_configured = bool(settings.BEDROCK_MODEL_ID)
+        if ((settings.GEMINI_API_KEY and not gemini_configured)
+                or (options["require_ai"] and not (gemini_configured or bedrock_configured))):
+            problems.append("Set GEMINI_MODEL (or BEDROCK_MODEL_ID for Bedrock users) before AI acceptance; users supply saved keys or GEMINI_API_KEY supplies the explicit server fallback.")
+        if bedrock_configured and (not re.fullmatch(r"[A-Za-z0-9._:/-]{1,2048}", settings.BEDROCK_MODEL_ID)
+                                   or not re.fullmatch(r"[a-z]{2}(-[a-z]+)+-[0-9]+", settings.BEDROCK_REGION)):
+            problems.append("Set BEDROCK_MODEL_ID to a Bedrock model or inference profile ID, and BEDROCK_REGION to the Region that calls it.")
         if problems:
             raise CommandError("Release configuration is incomplete:\n- " + "\n- ".join(problems))
         self.stdout.write(self.style.SUCCESS("Release configuration checks passed (offline)."))
-        if not configured:
+        if not (gemini_configured or bedrock_configured):
             self.stdout.write("AI is disabled. Live AI acceptance remains pending.")
-        elif not settings.GEMINI_API_KEY:
+        elif gemini_configured and not settings.GEMINI_API_KEY:
             self.stdout.write("AI requires a saved user key. Availability and provider access are not checked offline.")
+        if bedrock_configured:
+            self.stdout.write(f"Bedrock serves users in the '{BEDROCK_GROUP}' group. Model access is not checked offline.")
         self.stdout.write("Still required: live bucket access, Gemini/proxy timing, and hosted acceptance checks.")
