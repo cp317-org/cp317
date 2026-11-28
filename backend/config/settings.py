@@ -109,6 +109,11 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = 1_048_576
 LOCAL_KEK_B64 = load_local_kek()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip()
+CP317_CHAT_PROVIDER = os.environ.get("CP317_CHAT_PROVIDER", "gemini").strip()
+if CP317_CHAT_PROVIDER not in {"gemini", "lambda"}:
+    raise ImproperlyConfigured("CP317_CHAT_PROVIDER must be gemini or lambda.")
+CP317_LESSON_LAMBDA_ARN = os.environ.get("CP317_LESSON_LAMBDA_ARN", "").strip()
+CP317_LESSON_LAMBDA_REGION = os.environ.get("CP317_LESSON_LAMBDA_REGION", "").strip()
 GEMINI_TIMEOUT_SECONDS = float(os.environ.get("GEMINI_TIMEOUT_SECONDS", "60"))
 if not 0 < GEMINI_TIMEOUT_SECONDS <= 120:
     raise ImproperlyConfigured("GEMINI_TIMEOUT_SECONDS must be greater than zero and at most 120.")

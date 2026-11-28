@@ -105,6 +105,42 @@ class StudyApiTests(TestCase):
         self.assertEqual(self.client.post("/api/quizzes/", {**self.draft, "questions": large}, format="json").status_code, 400)
         self.assertFalse(Quiz.objects.exists())
 
+    @override_settings(
+        CP317_CHAT_PROVIDER="lambda",
+        CP317_LESSON_LAMBDA_ARN="arn:aws:lambda:us-east-2:123456789012:function:cp317-lesson-generator",
+        CP317_LESSON_LAMBDA_REGION="us-east-2",
+    )
+    @patch("core.lambda_ai.boto3.client")
+    def test_lambda_chat_keeps_session_csrf_and_note_ownership(self, factory):
+        messages = [{"role": "user", "content": "Explain"}]
+        data = {"messages": messages, "content": "Spoofed note"}
+        url = f"/api/notes/{self.note.pk}/chat/"
+        client = APIClient(enforce_csrf_checks=True)
+        self.assertEqual(client.post(url, data, format="json").status_code, 403)
+        client.force_login(self.owner)
+        self.assertEqual(client.post(url, data, format="json").status_code, 403)
+        csrf = client.get("/api/auth/csrf/").json()["csrfToken"]
+        client.credentials(HTTP_X_CSRFTOKEN=csrf)
+        self.assertEqual(client.post(f"/api/notes/{self.foreign.pk}/chat/", data, format="json").status_code, 404)
+        self.assertEqual(client.post(url, {"messages": []}, format="json").status_code, 400)
+        factory.assert_not_called()
+
+        invoke = factory.return_value.invoke
+        invoke.return_value = {"Payload": io.BytesIO(json.dumps({
+            "statusCode": 200, "action": "chat", "mock": True, "result": {"answer": "A mock reply"},
+        }).encode())}
+        with patch("core.views._user_gemini_key") as gemini_key:
+            response = client.post(url, data, format="json")
+        self.assertEqual(response.status_code, 200, response.json())
+        self.assertEqual(response.json(), {"role": "assistant", "content": "A mock reply"})
+        gemini_key.assert_not_called()
+        invoke.assert_called_once()
+        event = json.loads(invoke.call_args.kwargs["Payload"])
+        self.assertEqual(event["action"], "chat")
+        self.assertEqual(json.loads(event["text"]), {"note": self.note.content, "messages": messages})
+        self.assertEqual(invoke.call_args.kwargs["InvocationType"], "RequestResponse")
+        self.assertEqual(factory.call_args.kwargs["config"].retries, {"total_max_attempts": 1})
+
     @patch("core.gemini.explain_note", return_value={"role": "assistant", "content": "An explanation"})
     def test_chat_uses_saved_note_and_validated_followups(self, provider):
         messages = [{"role": "user", "content": "Explain"}, {"role": "assistant", "content": "Earlier answer"}, {"role": "user", "content": "Why?"}]

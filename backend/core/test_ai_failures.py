@@ -1,7 +1,9 @@
 import asyncio
+import io
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from botocore.exceptions import ClientError, ReadTimeoutError
 from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -45,6 +47,37 @@ class AIFailureApiTests(TestCase):
                 self.note.refresh_from_db()
                 self.assertEqual(self.note.content, "Original note")
                 self.assertEqual(list(Quiz.objects.values_list("id", flat=True)), [self.quiz.id])
+
+    @override_settings(
+        CP317_CHAT_PROVIDER="lambda",
+        CP317_LESSON_LAMBDA_ARN="arn:aws:lambda:us-east-2:123456789012:function:cp317-lesson-generator",
+        CP317_LESSON_LAMBDA_REGION="us-east-2",
+    )
+    @patch("core.lambda_ai.boto3.client")
+    def test_lambda_chat_failures_return_safe_statuses(self, factory):
+        client = APIClient()
+        client.force_authenticate(self.user)
+        url = f"/api/notes/{self.note.pk}/chat/"
+        data = {"messages": [{"role": "user", "content": "Explain"}]}
+        invoke = factory.return_value.invoke
+        cache.clear()
+        with self.settings(CP317_LESSON_LAMBDA_ARN=""):
+            self.assertEqual(client.post(url, data, format="json").status_code, 503)
+        factory.assert_not_called()
+
+        for response, error, status in (
+            ({"Payload": io.BytesIO(b"invalid JSON")}, None, 502),
+            ({"Payload": io.BytesIO(b"{}"), "FunctionError": "Unhandled"}, None, 502),
+            ({"Payload": io.BytesIO(b'{"statusCode":500,"action":"chat"}')}, None, 502),
+            (None, ClientError({"Error": {"Code": "AccessDeniedException", "Message": "private-detail"}}, "Invoke"), 503),
+            (None, ReadTimeoutError(endpoint_url="https://lambda.example.com"), 504),
+        ):
+            with self.subTest(status=status, response=response):
+                invoke.return_value = response
+                invoke.side_effect = error
+                result = client.post(url, data, format="json")
+                self.assertEqual(result.status_code, status, result.json())
+                self.assertNotIn("private-detail", result.content.decode())
 
     def test_invalid_quiz_logs_failure_after_validation(self):
         cache.clear()

@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import DatabaseError, connection
 from django.shortcuts import get_object_or_404
 from rest_framework import generics
@@ -6,7 +7,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import gemini
+from . import gemini, lambda_ai
 from .auth_crypto import KeyStorageError, build_aad, decrypt_api_key
 from .models import Note, Quiz, UserAPI
 from .serializers import (
@@ -64,17 +65,21 @@ class NoteUpdateView(generics.UpdateAPIView):
 
 
 class NoteChatView(APIView):
-    """Authorize the saved note before sending validated study material to Gemini."""
+    """Authorize the saved note before sending validated study material to the chat provider."""
     throttle_classes = [AIBurstThrottle, AIHourlyThrottle]
 
     def post(self, request, pk):
         note = get_object_or_404(Note.objects.filter(owner=request.user), pk=pk)
         payload = ChatRequestSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
+        messages = payload.validated_data["messages"]
         with gemini.operation("chat"):
-            api_key = _user_gemini_key(request.user)
-            key_options = {"api_key": api_key} if api_key is not None else {}
-            reply = gemini.explain_note(note.content, payload.validated_data["messages"], **key_options)
+            if settings.CP317_CHAT_PROVIDER == "lambda":
+                reply = lambda_ai.explain_note(note.content, messages)
+            else:
+                api_key = _user_gemini_key(request.user)
+                key_options = {"api_key": api_key} if api_key is not None else {}
+                reply = gemini.explain_note(note.content, messages, **key_options)
             output = ChatMessageSerializer(data=reply)
             if not output.is_valid() or output.validated_data["role"] != "assistant":
                 raise gemini.AIError()
