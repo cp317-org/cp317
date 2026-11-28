@@ -40,7 +40,7 @@ export STUDYSPACE_LOCAL_ORIGIN=http://127.0.0.1:15173
 export STUDYSPACE_LOCAL_STATE_DIR="$HOME/.studyspace/chatgpt"
 ```
 
-Use the matching Vite frontend and route its `/api` proxy to the local Django server. In the account workspace, choose **Pair this Mac**, copy the Studyspace code, then open the pairing page. Enter the code there and complete OpenAI consent. A successful first sign-in registers Studyspace for the selected ChatGPT workspace. The host identifier stays in the private state directory, and the app stores the issued client ID and verified subject for that local Studyspace user. The tab holds the short-lived access token. Reloading the tab requires reconnecting. [OpenAI’s personal project guide](https://developers.openai.com/cookbook/articles/sign-in-with-chatgpt)
+Use the matching Vite frontend and route its `/api` proxy to the local Django server. In the account workspace, choose **Pair this Mac**, copy the Studyspace code, then open the pairing page. Enter the code there and complete OpenAI consent. A successful first sign-in registers Studyspace for the selected ChatGPT workspace. The host identifier stays in the private state directory, and the app stores the issued client ID and verified subject for that local Studyspace user. The tab holds the short-lived access token. For each study request, the browser sends the selected note and grant to the loopback Django process on this Mac. That process checks the Studyspace user, fetches the plan’s model catalog, and calls OpenAI over HTTPS. Reloading the tab requires reconnecting. [OpenAI’s personal project guide](https://developers.openai.com/cookbook/articles/sign-in-with-chatgpt)
 
 ## Start locally
 

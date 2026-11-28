@@ -291,4 +291,8 @@ def exchange(request):
         }
     elif result.status_code == 200:
         request.session.pop("chatgpt_local_retry", None)
+        request.session["chatgpt_study_proof"] = {
+            "digest": digest("local-grant", result.data["access_token"]), "client": issued_client,
+            "owner": str(request.user.pk), "expires": timezone.now().timestamp() + result.data["expires_in"],
+        }
     return result

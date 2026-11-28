@@ -1,6 +1,6 @@
 from django.urls import path, include
 
-from . import auth_views, chatgpt_oauth, views
+from . import auth_views, chatgpt_oauth, local_study, views
 
 urlpatterns = [
     path("health/", views.health, name="health"),
@@ -14,6 +14,7 @@ urlpatterns = [
     path("chatgpt/pair/", chatgpt_oauth.pair),
     path("chatgpt/cancel/", chatgpt_oauth.cancel),
     path("chatgpt/exchange/", chatgpt_oauth.exchange),
+    path("chatgpt/local/study/", local_study.study),
     path("notes/", views.NoteListCreateView.as_view(), name="notes"),
     path("notes/<uuid:pk>/", views.NoteUpdateView.as_view(), name="note-detail"),
     path("notes/<uuid:pk>/chat/", views.NoteChatView.as_view(), name="note-chat"),
