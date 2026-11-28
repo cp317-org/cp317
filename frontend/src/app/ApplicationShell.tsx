@@ -9,7 +9,7 @@ import { WorkspacePage, useWorkspace } from '../features/workspace'
 import { CollaborationRoutes } from './CollaborationRoutes'
 import { SavedKeysPage } from '../shared/api/apiKeys'
 
-export function ApplicationShell({ mode, onModeChange, username, onSignOut }: { mode: Mode; onModeChange: (mode: Mode) => void; username?: string; onSignOut?: () => Promise<void> }) {
+export function ApplicationShell({ mode, onModeChange, username, userId, onSignOut }: { mode: Mode; onModeChange: (mode: Mode) => void; username?: string; userId?: string; onSignOut?: () => Promise<void> }) {
   const [section, setSection] = useState<Section>(mode === 'api' && window.location.pathname === '/keys' ? 'keys' : 'workspace')
   const collaborationActive = section === 'discussions' || section === 'communities'
   function navigate(next: Section) {
@@ -50,7 +50,7 @@ export function ApplicationShell({ mode, onModeChange, username, onSignOut }: { 
         ? <CollaborationRoutes active={collaborationActive} section={section === 'communities' ? 'communities' : 'discussions'} username={username} />
         : collaborationActive && <main id="main" tabIndex={-1} className="community-hub"><h1>Sign in to access shared discussions</h1><p className="text-muted">Forum posts and responses are shared through the account workspace.</p><Button className="button primary" onClick={() => onModeChange('api')}>Switch to account workspace</Button></main>}</div>
       {section === 'keys' && mode === 'api' && username && <main id="main" tabIndex={-1} className="community-hub"><SavedKeysPage /></main>}
-      <WorkspacePage model={workspace} mode={mode} active={section === 'workspace'} />
+      <WorkspacePage userId={userId} model={workspace} mode={mode} active={section === 'workspace'} />
     </div>
   )
 }

@@ -24,6 +24,7 @@ export interface StudyClient {
 }
 
 export const DEMO_STORAGE_KEY = 'cp317.study.demo.v1'
+export const SESSION_CHANGED = 'studyspace:session-changed'
 export type SessionUser = { id: string; username: string }
 
 function sessionUser(body: unknown): SessionUser {
@@ -33,8 +34,8 @@ function sessionUser(body: unknown): SessionUser {
   return { id: body.user.id, username: body.user.username }
 }
 
-export async function getSession(): Promise<SessionUser | null> {
-  try { return sessionUser(await request('/auth/me/')) }
+export async function getSession(signal?: AbortSignal): Promise<SessionUser | null> {
+  try { return sessionUser(await request('/auth/me/', 'GET', undefined, signal)) }
   catch (error) {
     if (error instanceof ApiError && [401, 403].includes(error.status)) return null
     throw error
@@ -88,7 +89,7 @@ function isQuestion(value: unknown): value is QuizQuestion {
     typeof value.explanation === 'string'
 }
 
-function isQuizDraft(value: unknown): value is QuizDraft {
+export function isQuizDraft(value: unknown): value is QuizDraft {
   return record(value) && nonempty(value.note_id) && nonempty(value.title) &&
     Array.isArray(value.questions) && value.questions.length > 0 && value.questions.every(isQuestion) &&
     new Set(value.questions.map(question => question.id)).size === value.questions.length

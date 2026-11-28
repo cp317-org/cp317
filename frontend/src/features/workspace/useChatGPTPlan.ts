@@ -1,0 +1,107 @@
+import { useEffect, useRef, useState } from 'react'
+import { connectChatGPT, hasChatGPTConnection } from '../../shared/api/chatgpt-auth'
+import type { PlanGrant } from '../../shared/api/chatgpt-auth'
+import { ChatGPTPlanAccessError, runPlanStudy } from '../../shared/api/chatgpt-plan'
+import { getSession, SESSION_CHANGED } from '../../shared/api/study-client'
+import type { ChatMessage, Note } from '../../shared/api/study-client'
+
+export function useChatGPTPlan(userId?: string) {
+  const [available, setAvailable] = useState(false)
+  const [selected, setSelected] = useState(false)
+  const [grant, setGrant] = useState<PlanGrant | null>(null)
+  const [connecting, setConnecting] = useState(false)
+  const [error, setError] = useState('')
+  const [revision, setRevision] = useState(0)
+  const attempt = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    if (!userId) return
+    let active = true
+    void hasChatGPTConnection().then(enabled => { if (active) setAvailable(enabled) }).catch(() => {})
+    // A restored browser page must not reuse an old tab's grant or study history.
+    function clear() {
+      attempt.current?.abort()
+      setConnecting(false)
+      setGrant(null)
+      setSelected(false)
+      setError('')
+      setRevision(value => value + 1)
+    }
+    window.addEventListener('pagehide', clear)
+    return () => { active = false; attempt.current?.abort(); window.removeEventListener('pagehide', clear) }
+  }, [userId])
+
+  useEffect(() => {
+    if (!grant) return
+    const expiresAt = grant.expiresAt
+    let timer: number
+    function checkExpiry() {
+      const remaining = expiresAt - Date.now()
+      if (remaining <= 0) setGrant(null)
+      else timer = window.setTimeout(checkExpiry, Math.min(remaining, 2_147_483_647))
+    }
+    checkExpiry()
+    return () => window.clearTimeout(timer)
+  }, [grant])
+
+  async function verifyUser(signal: AbortSignal) {
+    const user = await getSession(signal)
+    signal.throwIfAborted()
+    if (!user || user.id !== userId) {
+      setGrant(null)
+      setRevision(value => value + 1)
+      window.dispatchEvent(new Event(SESSION_CHANGED))
+      throw new Error('Your Studyspace account changed. Reopen the note in your current account.')
+    }
+  }
+
+  async function connect() {
+    if (!available || !userId || attempt.current) return
+    const controller = new AbortController()
+    attempt.current = controller
+    setConnecting(true)
+    setError('')
+    try {
+      const next = await connectChatGPT(controller.signal)
+      await verifyUser(controller.signal)
+      setGrant(next)
+      setSelected(true)
+      setRevision(value => value + 1)
+    } catch (reason) {
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Could not connect ChatGPT.')
+    } finally {
+      if (!controller.signal.aborted) setConnecting(false)
+      if (attempt.current === controller) attempt.current = null
+    }
+  }
+
+  function cancel() {
+    attempt.current?.abort()
+    attempt.current = null
+    setConnecting(false)
+  }
+
+  function disconnect() {
+    cancel()
+    setGrant(null)
+    setSelected(false)
+    setError('')
+    setRevision(value => value + 1)
+  }
+
+  async function run(mode: 'summary' | 'chat' | 'quiz', note: Note, question: string, history: ChatMessage[], signal: AbortSignal) {
+    await verifyUser(signal)
+    if (!grant || Date.now() >= grant.expiresAt) {
+      setGrant(null)
+      throw new Error('Reconnect your ChatGPT plan to continue.')
+    }
+    try { return await runPlanStudy(grant.accessToken, mode, note, question, history, signal) }
+    catch (reason) {
+      if (!signal.aborted && reason instanceof ChatGPTPlanAccessError) setGrant(null)
+      throw reason
+    }
+  }
+
+  return { available, selected, expired: selected && !grant, connecting, error, revision, connect, cancel, disconnect, verifyUser, run }
+}
+export type ChatGPTPlan = ReturnType<typeof useChatGPTPlan>
