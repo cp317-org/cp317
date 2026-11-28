@@ -21,6 +21,12 @@ Backend developers: start with [the backend structure and request trees](documen
 
 The frontend adds `react-markdown` to render Markdown safely without injecting HTML. It installs through the existing npm workspace, requires no extra service or provider key, and is bundled into the static build. Raw HTML and remote images are disabled.
 
+## Create a study video
+
+Save a note, then open **Study tools → Video** to preview its animated recap. Select **Export video** and download the finished MP4, or WebM if that is the available browser encoder. Export uses Remotion in the browser and produces a silent 960 × 540 video. The preview and download use the same scenes. Long notes contribute up to five highlights. Students who have connected a personal ChatGPT plan can optionally choose **Draft script with ChatGPT** to send their note for a rewritten script before exporting.
+
+Eligible projects can use Remotion's free license. For a company deployment that requires a paid license, set the public renderer key in `VITE_REMOTION_LICENSE_KEY` when building the frontend. [Remotion licensing](https://github.com/remotion-dev/remotion/blob/v4.0.545/LICENSE.md) · [Public license keys](https://www.remotion.dev/docs/options/license-key)
+
 ## Start locally
 
 Install **Node.js 24** and **Docker with Compose v2**. Keep Docker running. Node packages and containers are installed locally; no VPS is needed to develop.

@@ -1,5 +1,5 @@
 import { Button } from '../../shared/components/Button'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { ChatMessage, Mode, Note, Quiz, QuizDraft, StudyClient } from '../../shared/api/study-client'
 import { Markdown } from '../../shared/components/Markdown'
 import { useChatGPTPlan } from './useChatGPTPlan'
@@ -8,6 +8,10 @@ import { ChatGPTPlanControl } from './ChatGPTPlanControl'
 import { planQuiz } from './planQuiz'
 import { QuizView } from './QuizView'
 import { Icon } from '../../shared/components/Icon'
+
+const VideoPanel = lazy(() => import('./video/VideoPanel').catch(() => ({
+  default: () => <p className="error" role="alert">The video tools couldn’t load. Reload Studyspace to try again.</p>,
+})))
 
 type Props = { userId?: string; client: StudyClient; note: Note | undefined; ready: boolean; mode: Mode; hidden: boolean; onSaveQuiz: (draft: QuizDraft) => Promise<Quiz> }
 const messageOf = (error: unknown) => error instanceof Error ? error.message : 'Please try again.'
@@ -27,16 +31,12 @@ function AccountStudyPanel(props: Props) {
   const { userId, mode, note, hidden } = props
   const plan = useChatGPTPlan(mode === 'api' ? userId : undefined)
   return <aside id="study-tools" className="study-panel" aria-label="Study tools" hidden={hidden}>
-    <header className="study-heading"><h2>Study tools</h2>
-      {!plan.selected && <p>{mode === 'demo' ? 'Ask about your note or test what you know.' : 'Chat and quizzes send your saved note to Amazon Bedrock.'}</p>}
-    </header>
-    <ChatGPTPlanControl plan={plan} />
     <StudyTools key={JSON.stringify([note?.id, note?.updated_at, plan.revision])} {...props} plan={plan} />
   </aside>
 }
 
 function StudyTools({ client, note, ready, mode, onSaveQuiz, plan }: Props & { plan: ChatGPTPlan }) {
-  const [tab, setTab] = useState<'chat' | 'quiz'>('chat')
+  const [tab, setTab] = useState<'chat' | 'quiz' | 'video'>('chat')
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [prompt, setPrompt] = useState('')
   const [pendingPrompt, setPendingPrompt] = useState('')
@@ -109,15 +109,23 @@ function StudyTools({ client, note, ready, mode, onSaveQuiz, plan }: Props & { p
 
   const usage = plan.selected && <p className="panel-hint">Using ChatGPT plan · <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage</a></p>
   return <>
+    <header className="study-heading"><h2>Study tools</h2>
+      {tab !== 'video' && !plan.selected && <p>{mode === 'demo' ? 'Ask about your note or test what you know.' : 'Chat and quizzes send your saved note to Amazon Bedrock.'}</p>}
+    </header>
+    <ChatGPTPlanControl plan={plan} />
     <div className="study-tabs" aria-label="Study tool">
       <button aria-pressed={tab === 'chat'} onClick={() => setTab('chat')}>Ask AI</button>
       <button aria-pressed={tab === 'quiz'} onClick={() => setTab('quiz')}>Practice quiz</button>
+      <button aria-pressed={tab === 'video'} onClick={() => setTab('video')}>Video</button>
     </div>
     <div className="study-content">
       <p className="context-note">{note ? <>Using <strong>{note.title}</strong></> : 'Start with a note.'}</p>
       {!ready && <p className="panel-hint">Save your note and any changes to use the study tools.</p>}
-      {mode === 'demo' && <p className="panel-hint demo-hint">Sample responses · No AI provider is connected.</p>}
-      {tab === 'chat' ? <>
+      {mode === 'demo' && tab !== 'video' && <p className="panel-hint demo-hint">Sample responses · No AI provider is connected.</p>}
+      {tab === 'video' && ready && note && <Suspense fallback={<p role="status">Loading video preview…</p>}>
+        <VideoPanel note={note} plan={plan} />
+      </Suspense>}
+      {tab === 'chat' && <>
         {messages.length > 0 && <Button className="button quiet" disabled={Boolean(pendingPrompt)} onClick={() => { setMessages([]); setChatError(''); setPrompt('') }}>New conversation</Button>}
         <div className="chat-log" aria-live="polite" aria-busy={Boolean(pendingPrompt)}>
           {messages.length === 0 && !pendingPrompt && <div className="empty-state chat-empty"><h3>A second look.</h3><p>Find the gaps, unpack an idea, or work through an example.</p></div>}
@@ -133,7 +141,8 @@ function StudyTools({ client, note, ready, mode, onSaveQuiz, plan }: Props & { p
           <textarea id="chat-prompt" rows={3} maxLength={4000} value={prompt} disabled={!canStudy || Boolean(pendingPrompt)} placeholder="Ask about this note…" onChange={event => setPrompt(event.target.value)} />
           <Button className="button primary" type="submit" disabled={!canStudy || !prompt.trim() || Boolean(pendingPrompt)}>{pendingPrompt ? 'Thinking…' : 'Send message'}<Icon name="up" /></Button>
         </form>
-      </> : <>
+      </>}
+      {tab === 'quiz' && <>
         <div className="quiz-intro"><h3>Practice this note.</h3><p>Create a short multiple-choice quiz, then save it for another study session.</p></div>
         {usage}
         <Button className="button primary" disabled={!canStudy || quizBusy || quizSaving} onClick={() => void generate()}>{quizBusy ? 'Generating quiz…' : quiz ? 'Generate another quiz' : 'Generate quiz'}</Button>
@@ -144,7 +153,7 @@ function StudyTools({ client, note, ready, mode, onSaveQuiz, plan }: Props & { p
           <QuizView key={quizVersion} quiz={quiz} />
         </>}
       </>}
-      <p className="panel-hint ai-disclaimer">AI can make mistakes. Check answers against your course materials.</p>
+      {tab !== 'video' && <p className="panel-hint ai-disclaimer">AI can make mistakes. Check answers against your course materials.</p>}
     </div>
   </>
 }

@@ -11,10 +11,14 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@remotion/player": "4.0.545",
+    "@remotion/web-renderer": "4.0.545",
     "eventsource-parser": "4.1.3",
+    "mdast-util-from-markdown": "2.1.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-markdown": "10.1.0"
+    "react-markdown": "10.1.0",
+    "remotion": "4.0.545"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "7.0.1",

@@ -1,0 +1,7 @@
+.note-video { min-width: 0; }
+.note-video h3 { margin: 0; font-size: var(--font-body); }
+.note-video > .panel-hint { margin: 6px 0 14px; }
+.note-video-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 16px 0 8px; }
+.note-video-actions progress { flex: 1 1 80px; min-width: 0; height: 6px; accent-color: var(--accent-dark); }
+.video-script { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.video-script .panel-hint { margin: 6px 0; }
