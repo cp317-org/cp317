@@ -48,15 +48,18 @@ describe('notes workspace', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  it('preserves unsaved work when navigation is declined and disables tools until saved', async () => {
+  it('preserves edits across note tabs and warns when leaving an active unsaved note', async () => {
     await openDemo()
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     fireEvent.change(screen.getByLabelText('Markdown note'), { target: { value: 'Unsaved important text' } })
     expect(screen.getByRole('button', { name: /explain this note/i })).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: /Designing a REST API/ }))
-    expect(confirm).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: 'Open note Designing a REST API' }))
+    expect(confirm).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('Note title')).toHaveValue('Designing a REST API')
+    fireEvent.click(screen.getByRole('tab', { name: 'Scrum fundamentals' }))
     expect(screen.getByLabelText('Markdown note')).toHaveValue('Unsaved important text')
     fireEvent.change(screen.getByRole('combobox', { name: 'Data source' }), { target: { value: 'api' } })
+    expect(confirm).toHaveBeenCalledOnce()
     expect(screen.getByRole('combobox', { name: 'Data source' })).toHaveValue('demo')
     const event = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(event)

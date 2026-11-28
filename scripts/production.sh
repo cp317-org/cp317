@@ -11,6 +11,10 @@ if [[ -n ${CP317_KEK_FILE:-} ]]; then
     export CP317_KEK_FILE
     compose+=(-f "$repo_root/compose.secrets.yaml")
 fi
+if [[ -n ${CP317_AWS_IDENTITY_DIR:-} ]]; then
+    export CP317_AWS_IDENTITY_DIR
+    compose+=(-f "$repo_root/compose.aws.yaml")
+fi
 scratch_db=
 partial_backup=
 
@@ -148,6 +152,30 @@ preflight() {
             printf 'The encryption key file must have mode 0600 or 0400 and be readable by backend UID 1000.\n' >&2
             return 1
         fi
+    fi
+    if [[ -n ${CP317_AWS_IDENTITY_DIR:-} ]]; then
+        if [[ $CP317_AWS_IDENTITY_DIR != /* || ! -d $CP317_AWS_IDENTITY_DIR || -L $CP317_AWS_IDENTITY_DIR ]]; then
+            printf 'CP317_AWS_IDENTITY_DIR must be an absolute path to a private, non-symlink directory.\n' >&2
+            return 1
+        fi
+        mode=$(stat -c '%a' "$CP317_AWS_IDENTITY_DIR" 2>/dev/null || stat -f '%Lp' "$CP317_AWS_IDENTITY_DIR")
+        if [[ $mode != 700 && $mode != 500 ]]; then
+            printf 'The workload identity directory must have mode 0700 or 0500.\n' >&2
+            return 1
+        fi
+        local identity_file
+        for identity_file in certificate.pem private-key.pem; do
+            identity_file="$CP317_AWS_IDENTITY_DIR/$identity_file"
+            if [[ ! -f $identity_file || -L $identity_file ]]; then
+                printf 'Workload certificate and key must be regular, non-symlink files.\n' >&2
+                return 1
+            fi
+            mode=$(stat -c '%a' "$identity_file" 2>/dev/null || stat -f '%Lp' "$identity_file")
+            if [[ $mode != 600 && $mode != 400 ]]; then
+                printf 'Workload certificate and key must have mode 0600 or 0400 and be readable by backend UID 1000.\n' >&2
+                return 1
+            fi
+        done
     fi
     "${compose[@]}" build backend
     "${compose[@]}" run --rm --no-deps backend python manage.py check_release "$@"

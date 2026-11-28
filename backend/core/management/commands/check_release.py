@@ -1,4 +1,4 @@
-"""Validate release configuration without contacting AWS, Gemini, or PostgreSQL."""
+"""Validate release configuration without contacting AWS or PostgreSQL."""
 
 import ipaddress
 import os
@@ -9,6 +9,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 from core.auth_crypto import KeyStorageError, validate_local_kek
+from config.aws_credentials import CredentialProcessError, validate_configuration
 
 
 def placeholder(value):
@@ -34,7 +35,7 @@ class Command(BaseCommand):
     requires_system_checks = []
 
     def add_arguments(self, parser):
-        parser.add_argument("--require-ai", action="store_true", help="Require the Gemini model for AI acceptance.")
+        parser.add_argument("--require-ai", action="store_true", help="Require the regional Bedrock model for AI acceptance.")
 
     def handle(self, *args, **options):
         problems = []
@@ -79,14 +80,34 @@ class Command(BaseCommand):
         if (not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", bucket) or ".." in bucket
                 or re.fullmatch(r"[0-9.]+", bucket) or placeholder(bucket)):
             problems.append("Set S3_BUCKET_NAME to the private study-resource bucket.")
-        configured = bool(settings.GEMINI_MODEL)
-        if (settings.GEMINI_API_KEY or options["require_ai"]) and not configured:
-            problems.append("Set GEMINI_MODEL before AI acceptance; users supply saved keys or GEMINI_API_KEY supplies the explicit server fallback.")
+        credential_mode = os.environ.get("AWS_CREDENTIAL_MODE", "")
+        if credential_mode and credential_mode != "iot":
+            problems.append("AWS_CREDENTIAL_MODE must be iot or unset for an independently managed credential source.")
+        if credential_mode == "iot":
+            conflicting = (
+                "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_SECURITY_TOKEN",
+                "AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_ROLE_ARN", "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+                "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+            )
+            if (os.environ.get("AWS_PROFILE") != "cp317-production"
+                    or os.environ.get("AWS_DEFAULT_PROFILE") != "cp317-production"
+                    or os.environ.get("AWS_CONFIG_FILE") != "/run/cp317-aws.config"
+                    or os.environ.get("AWS_SHARED_CREDENTIALS_FILE") != "/dev/null"
+                    or os.environ.get("AWS_EC2_METADATA_DISABLED") != "true"
+                    or not os.path.isfile("/run/cp317-aws.config")
+                    or any(os.environ.get(name) for name in conflicting)):
+                problems.append("Use the backend workload identity overlay without conflicting AWS credentials.")
+            try:
+                validate_configuration()
+            except CredentialProcessError:
+                problems.append("Configure a valid workload endpoint, role alias, certificate and private key using CP317_AWS_IDENTITY_DIR.")
+        if options["require_ai"] and not settings.BEDROCK_MODEL_ID:
+            problems.append("Set BEDROCK_MODEL_ID to the regional Nova Lite model before AI acceptance.")
         if problems:
             raise CommandError("Release configuration is incomplete:\n- " + "\n- ".join(problems))
         self.stdout.write(self.style.SUCCESS("Release configuration checks passed (offline)."))
-        if not configured:
+        if not settings.BEDROCK_MODEL_ID:
             self.stdout.write("AI is disabled. Live AI acceptance remains pending.")
-        elif not settings.GEMINI_API_KEY:
-            self.stdout.write("AI requires a saved user key. Availability and provider access are not checked offline.")
-        self.stdout.write("Still required: live bucket access, Gemini/proxy timing, and hosted acceptance checks.")
+        else:
+            self.stdout.write(f"Bedrock model {settings.BEDROCK_MODEL_ID} selected in {settings.AWS_REGION}.")
+        self.stdout.write("Verify live bucket access, backend model invocation and hosted chat/quiz responses.")

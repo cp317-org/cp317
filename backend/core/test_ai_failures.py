@@ -1,18 +1,16 @@
-import asyncio
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from threading import Event
+from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.test import SimpleTestCase, TestCase, override_settings
-from google.genai import errors
+import boto3
+from botocore.exceptions import ClientError, NoCredentialsError, ReadTimeoutError
+from botocore.stub import Stubber
 from rest_framework.test import APIClient
 
-from . import gemini
+from . import bedrock
 from .models import Note, Quiz
-
-
-KEY_ERROR_MESSAGE = "The Gemini key is invalid or not enabled for the Gemini API. Replace it with an active Gemini API key."
 
 
 class AIFailureApiTests(TestCase):
@@ -35,8 +33,8 @@ class AIFailureApiTests(TestCase):
             for code, status in (("timeout", 504), ("unavailable", 503), ("invalid_output", 502)):
                 cache.clear()
                 with self.subTest(route=route, code=code), patch(
-                    f"core.gemini.{service}", side_effect=gemini.AIError("Safe failure", code)
-                ), self.assertLogs("core.gemini", level="INFO") as logged:
+                    f"core.bedrock.{service}", side_effect=bedrock.AIError("Safe failure", code)
+                ), self.assertLogs("core.bedrock", level="INFO") as logged:
                     response = client.post(f"/api/notes/{self.note.pk}/{route}/", payload, format="json")
                     self.assertEqual(response.status_code, status)
                     self.assertEqual(response.json(), {"detail": "Safe failure"})
@@ -50,129 +48,166 @@ class AIFailureApiTests(TestCase):
         cache.clear()
         client = APIClient()
         client.force_authenticate(self.user)
-        with patch("core.gemini.generate_quiz", return_value={"title": "Bad", "questions": []}), \
-                self.assertLogs("core.gemini", level="INFO") as logged:
+        with patch("core.bedrock.generate_quiz", return_value={"title": "Bad", "questions": []}), \
+                self.assertLogs("core.bedrock", level="INFO") as logged:
             response = client.post(f"/api/notes/{self.note.pk}/quiz/", {}, format="json")
         self.assertEqual(response.status_code, 502)
         self.assertIn("outcome=invalid_output", logged.output[0])
         self.assertNotIn("outcome=ok", logged.output[0])
 
-    @override_settings(GEMINI_API_KEY="test-server-key", GEMINI_MODEL="test-model")
-    def test_sdk_key_and_server_failures_return_safe_503_and_preserve_study_data(self):
-        client = APIClient()
-        client.force_authenticate(self.user)
-        for route, payload in (("chat", {"messages": [{"role": "user", "content": "Explain"}]}), ("quiz", {})):
-            for status in (400, 500, 502):
-                cache.clear()
-                details = {"error": {"message": "private-provider-detail", "details": (
-                    [{"reason": "API_KEY_INVALID"}] if status == 400 else []
-                )}}
-                with self.subTest(route=route, status=status), patch("core.gemini.genai.Client") as factory, \
-                        self.assertLogs("core.gemini", level="INFO") as logged:
-                    provider = AsyncMock(side_effect=errors.APIError(status, details))
-                    factory.return_value.aio.__aenter__.return_value.models.generate_content = provider
-                    response = client.post(f"/api/notes/{self.note.pk}/{route}/", payload, format="json")
-                    self.assertEqual(response.status_code, 503)
-                    expected = KEY_ERROR_MESSAGE if status == 400 else "AI is temporarily unavailable. Please try again later."
-                    self.assertEqual(response.json(), {"detail": expected})
-                    provider.assert_awaited_once()
-                    self.assertEqual(factory.call_args.kwargs["http_options"].retry_options.attempts, 1)
-                self.assertIn("outcome=unavailable", " ".join(logged.output))
-                self.assertNotIn("private-provider-detail", " ".join(logged.output))
-                self.assertNotIn("Original note", " ".join(logged.output))
-                self.note.refresh_from_db()
-                self.assertEqual(self.note.content, "Original note")
-                self.assertEqual(list(Quiz.objects.values_list("id", flat=True)), [self.quiz.id])
+
+@override_settings(AWS_REGION="us-east-2", BEDROCK_MODEL_ID="amazon.nova-lite-v1:0", BEDROCK_TIMEOUT_SECONDS=10)
+class BedrockTests(SimpleTestCase):
+    def setUp(self):
+        self.factory = self.enterContext(patch("core.bedrock._client"))
+        self.converse = self.factory.return_value.converse
+        self.messages = [{"role": "user", "content": "Explain"}]
+
+    def reply(self, blocks, stop="end_turn"):
+        self.converse.return_value = {"output": {"message": {"role": "assistant", "content": blocks}},
+                                      "stopReason": stop}
+
+    def test_chat_uses_only_ohio_nova_and_keeps_note_in_first_user_turn(self):
+        self.reply([{"text": "First "}, {"text": "second."}])
+        self.messages += [{"role": "assistant", "content": "Prior"}, {"role": "user", "content": "Why?"}]
+        self.assertEqual(bedrock.explain_note("Private note", self.messages),
+                         {"role": "assistant", "content": "First second."})
+        self.factory.assert_called_once_with("us-east-2", 10)
+        request = self.converse.call_args.kwargs
+        self.assertEqual(request["modelId"], "amazon.nova-lite-v1:0")
+        self.assertEqual([turn["role"] for turn in request["messages"]], ["user", "assistant", "user"])
+        self.assertIn("Private note", request["messages"][0]["content"][0]["text"])
+        self.assertIn("Explain", request["messages"][0]["content"][0]["text"])
+        self.assertNotIn("Private note", str(request["system"]))
+        self.assertNotIn("toolConfig", request)
+        self.assertGreater(request["inferenceConfig"]["maxTokens"], 0)
+
+    def test_quiz_forces_named_tool_and_assigns_ids(self):
+        question = {"id": "from-model", "prompt": "Which?", "options": ["One", "Two"],
+                    "answer_index": 0, "explanation": "One."}
+        data = {"title": "Practice", "questions": [question.copy() for _ in range(5)]}
+        self.reply([{"toolUse": {"name": "submit_quiz", "input": data}}], "tool_use")
+        result = bedrock.generate_quiz("Saved note")
+        self.assertEqual([q["id"] for q in result["questions"]], ["q1", "q2", "q3", "q4", "q5"])
+        request = self.converse.call_args.kwargs
+        self.assertEqual(request["toolConfig"]["toolChoice"], {"tool": {"name": "submit_quiz"}})
+        self.assertEqual(request["toolConfig"]["tools"][0]["toolSpec"]["inputSchema"]["json"], bedrock.QUIZ_SCHEMA)
+        self.assertEqual(request["inferenceConfig"]["temperature"], 0)
+
+    def test_pinned_bedrock_sdk_accepts_named_quiz_tool_and_nested_arguments(self):
+        runtime = boto3.client("bedrock-runtime", region_name="us-east-2",
+                               aws_access_key_id="test-only", aws_secret_access_key="test-only")
+        self.addCleanup(runtime.close)
+        question = {"prompt": "Which?", "options": ["A", "B"], "answer_index": 0, "explanation": "A."}
+        data = {"title": "Nova quiz", "questions": [question] * 5}
+        content = [{"toolUse": {"toolUseId": "tool-1", "name": "submit_quiz", "input": data}}]
+        response = {"output": {"message": {"role": "assistant", "content": content}}, "stopReason": "tool_use",
+                    "usage": {"inputTokens": 20, "outputTokens": 30, "totalTokens": 50}, "metrics": {"latencyMs": 1}}
+        self.factory.return_value = runtime
+        with Stubber(runtime) as stub:
+            stub.add_response("converse", response)
+            quiz = bedrock.generate_quiz("An example note")
+            stub.assert_no_pending_responses()
+        self.assertEqual(quiz["title"], "Nova quiz")
+        self.assertEqual(quiz["questions"][4]["id"], "q5")
+
+    def test_output_is_complete_well_formed_and_bounded(self):
+        for blocks, stop in (([], "end_turn"), ([{"text": ""}], "end_turn"),
+                             ([{"text": "x" * 12_001}], "end_turn"), ([{"text": "partial"}], "max_tokens"),
+                             (["unexpected"], "end_turn"), ([{"text": "blocked"}], "content_filtered")):
+            with self.subTest(stop=stop, size=len(blocks)):
+                self.reply(blocks, stop)
+                with self.assertRaises(bedrock.AIError):
+                    bedrock.explain_note("note", self.messages)
+        for calls in ([], [{"text": "not structured"}], [{"toolUse": {"name": "wrong"}}],
+                      [{"toolUse": {"name": "submit_quiz", "input": {"questions": []}}}],
+                      [{"toolUse": {"name": "submit_quiz", "input": {"questions": [False] * 5}}}],
+                      [{"toolUse": {}}, {"toolUse": {}}]):
+            self.reply(calls, "tool_use")
+            with self.assertRaises(bedrock.AIError):
+                bedrock.generate_quiz("note")
+
+    def test_disabled_model_wrong_region_or_profile_never_contacts_bedrock(self):
+        for region, model in (("us-east-2", ""), ("us-east-1", "amazon.nova-lite-v1:0"),
+                              ("us-east-2", "us.amazon.nova-lite-v1:0")):
+            with self.subTest(region=region, model=model), override_settings(AWS_REGION=region, BEDROCK_MODEL_ID=model):
+                with self.assertRaises(bedrock.AIError) as result:
+                    bedrock.explain_note("note", self.messages)
+                self.assertEqual(result.exception.code, "unavailable")
+        self.factory.assert_not_called()
+
+    def test_real_sdk_error_names_and_request_ids_are_safe_to_correlate(self):
+        request_id = "11111111-0000-4000-8000-000000000000"
+        for code, status, outcome in (("AccessDeniedException", 403, "unavailable"),
+                                      ("ValidationException", 400, "unavailable"),
+                                      ("ThrottlingException", 429, "unavailable"),
+                                      ("InternalServerException", 500, "unavailable"),
+                                      ("ModelTimeoutException", 408, "timeout"), ("UnknownError", 400, "invalid_output")):
+            error = {"Error": {"Code": code, "Message": "Operation not allowed private-provider-content"},
+                     "ResponseMetadata": {"RequestId": request_id, "HTTPStatusCode": status}}
+            self.converse.side_effect = ClientError(error, "Converse")
+            with self.subTest(code=code), self.assertLogs("core.bedrock", level="WARNING") as logged:
+                with self.assertRaises(bedrock.AIError) as result:
+                    bedrock.explain_note("private-note-content", self.messages)
+            self.assertEqual(result.exception.code, outcome)
+            logs = " ".join(logged.output)
+            self.assertIn(request_id, logs)
+            for value in ("private-provider-content", "private-note-content", "UnknownError"):
+                self.assertNotIn(value, logs + str(result.exception))
+        self.assertEqual(self.converse.call_count, 6)
+
+    def test_socket_timeout_and_workload_credential_failure(self):
+        for error, code in ((ReadTimeoutError(endpoint_url="private"), "timeout"),
+                            (NoCredentialsError(), "unavailable")):
+            self.converse.side_effect = error
+            with self.assertRaises(bedrock.AIError) as result:
+                bedrock.generate_quiz("note")
+            self.assertEqual(result.exception.code, code)
+
+    @override_settings(BEDROCK_TIMEOUT_SECONDS=0.05)
+    def test_timeouts_bound_credential_lookup_and_keep_stalled_calls_within_capacity(self):
+        release = Event()
+        started = Event()
+
+        def slow_client(*args):
+            started.set()
+            release.wait(5)
+            return self.factory.return_value
+
+        self.factory.side_effect = slow_client
+        try:
+            for _ in range(2):
+                with self.assertRaises(bedrock.AIError) as result:
+                    bedrock.explain_note("note", self.messages)
+                self.assertEqual(result.exception.code, "timeout")
+            self.assertTrue(started.is_set())
+            with self.assertRaises(bedrock.AIError) as result:
+                bedrock.explain_note("note", self.messages)
+            self.assertEqual(result.exception.code, "unavailable")
+            self.assertEqual(self.factory.call_count, 2)
+        finally:
+            release.set()
+            # Wait until both workers have returned their slots before the next test.
+            for _ in range(2):
+                self.assertTrue(bedrock._provider_slots.acquire(timeout=2))
+            for _ in range(2):
+                bedrock._provider_slots.release()
+        self.converse.assert_not_called()
 
 
-@override_settings(GEMINI_API_KEY="fake", GEMINI_MODEL="fake", GEMINI_TIMEOUT_SECONDS=0.02)
-class AIDeadlineTests(SimpleTestCase):
-    def test_concurrent_provider_limit_releases_capacity_after_failure(self):
-        with gemini.operation("chat"), gemini.operation("quiz"):
-            with self.assertRaises(gemini.AIError) as error:
-                with gemini.operation("chat"):
-                    self.fail("A third provider operation must not start")
-            self.assertEqual(error.exception.code, "unavailable")
-        with self.assertRaises(ValueError), gemini.operation("chat"):
-            raise ValueError("Failed operation")
-        with gemini.operation("chat"), gemini.operation("quiz"):
-            pass
 
-    def test_hanging_provider_is_cancelled_and_client_is_closed(self):
-        cancelled = []
-
-        async def hanging_provider(**kwargs):
-            try:
-                await asyncio.sleep(10)
-            except asyncio.CancelledError:
-                cancelled.append(True)
-                raise
-
-        with patch("core.gemini.genai.Client") as factory:
-            context = factory.return_value.aio
-            context.__aenter__.return_value.models.generate_content = AsyncMock(side_effect=hanging_provider)
-            with self.assertRaises(gemini.AIError) as error:
-                gemini.explain_note("note", [{"role": "user", "content": "Explain"}])
-            self.assertEqual(error.exception.code, "timeout")
-            self.assertEqual(cancelled, [True])
-            context.__aexit__.assert_awaited_once()
-            self.assertEqual(factory.call_args.kwargs["http_options"].timeout, 20)
-            self.assertEqual(factory.call_args.kwargs["http_options"].retry_options.attempts, 1)
-
-    def test_successful_provider_still_returns_valid_text(self):
-        with patch("core.gemini.genai.Client") as factory:
-            factory.return_value.aio.__aenter__.return_value.models.generate_content = AsyncMock(
-                return_value=SimpleNamespace(text="An explanation"))
-            self.assertEqual(gemini.explain_note("note", [{"role": "user", "content": "Explain"}]),
-                             {"role": "assistant", "content": "An explanation"})
-
-
-@override_settings(GEMINI_API_KEY="test-server-key", GEMINI_MODEL="test-model")
-class ProviderErrorTests(SimpleTestCase):
-    def assert_provider_failure(self, status, details, expected_code, expected_message):
-        with patch("core.gemini.genai.Client") as factory, self.assertLogs("core.gemini", level="INFO") as logged:
-            provider = AsyncMock(side_effect=errors.APIError(status, details))
-            factory.return_value.aio.__aenter__.return_value.models.generate_content = provider
-            with self.assertRaises(gemini.AIError) as error, gemini.operation("chat"):
-                gemini.explain_note("private-note-content", [{"role": "user", "content": "Explain"}],
-                                    api_key="private-request-key")
-            self.assertEqual(error.exception.code, expected_code)
-            self.assertEqual(str(error.exception), expected_message)
-            provider.assert_awaited_once()
-            self.assertEqual(factory.call_args.kwargs["http_options"].retry_options.attempts, 1)
-        output = " ".join(logged.output)
-        self.assertIn(f"outcome={expected_code}", output)
-        for value in ("private-provider-detail", "private-note-content", "private-request-key"):
-            self.assertNotIn(value, str(error.exception))
-            self.assertNotIn(value, output)
-        return output
-
-    def test_allowlisted_key_reasons_have_helpful_safe_messages_for_sdk_envelopes(self):
-        for reason in ("API_KEY_INVALID", "API_KEY_SERVICE_BLOCKED"):
-            error = {"message": "private-provider-detail", "details": [
-                {"reason": "private-provider-detail"}, {"reason": reason, "metadata": {"key": "private-request-key"}},
-            ]}
-            for details in (error, {"error": error}, [{"error": error}]):
-                with self.subTest(reason=reason, envelope=type(details).__name__):
-                    output = self.assert_provider_failure(400, details, "unavailable", KEY_ERROR_MESSAGE)
-                    self.assertIn(f"reason={reason}", output)
-
-    def test_malformed_and_unknown_details_cannot_break_error_mapping_or_leak_content(self):
-        payloads = [None, [], 17, True, "private-provider-detail", {"error": None},
-                    {"error": "private-provider-detail"}, {"error": []}, {}, {"details": None},
-                    {"details": 17}, {"details": "private-provider-detail"},
-                    {"details": {"reason": "API_KEY_INVALID"}},
-                    {"error": {"details": [None, 17, "private-provider-detail", {"reason": None},
-                                              {"reason": []}, {"reason": {"key": "private-provider-detail"}},
-                                              {"reason": "private-provider-detail"}]}}]
-        for details in payloads:
-            with self.subTest(envelope=type(details).__name__):
-                output = self.assert_provider_failure(400, details, "invalid_output",
-                                                     "The AI provider could not complete the request.")
-                self.assertIn("reason=None", output)
-
-    def test_provider_500_and_502_are_unavailable_with_one_attempt(self):
-        for status in (500, 502):
-            with self.subTest(status=status):
-                self.assert_provider_failure(status, {"error": {"message": "private-provider-detail"}},
-                                             "unavailable", "AI is temporarily unavailable. Please try again later.")
+class BedrockClientTests(SimpleTestCase):
+    def test_client_uses_sdk_workload_chain_and_one_bounded_attempt(self):
+        with patch("core.bedrock.boto3.Session") as session:
+            session.return_value.client.return_value = object()
+            bedrock._client.cache_clear()
+            self.addCleanup(bedrock._client.cache_clear)
+            bedrock._client("us-east-2", 10)
+            session.assert_called_once_with()
+            args, kwargs = session.return_value.client.call_args
+            self.assertEqual(args, ("bedrock-runtime",))
+            self.assertEqual(kwargs["region_name"], "us-east-2")
+            self.assertEqual(kwargs["config"].retries["total_max_attempts"], 1)
+            self.assertEqual(kwargs["config"].read_timeout, 10)
+            self.assertEqual(kwargs["config"].signature_version, "v4")
+            self.assertTrue(kwargs["config"].ignore_configured_endpoint_urls)

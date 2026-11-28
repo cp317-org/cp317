@@ -20,6 +20,18 @@ assert backend["environment"]["LOCAL_KEK_B64_FILE"] == "/run/secrets/local_kek"
 assert [secret["source"] for secret in backend["secrets"]] == ["local_kek"]
 assert all(not service.get("secrets") for name, service in config["services"].items() if name != "backend")
 '
+# The workload overlay must preserve both the external database and the direct frontend.
+export CP317_AWS_IDENTITY_DIR="$config_temp/identity"
+mkdir -m 700 "$CP317_AWS_IDENTITY_DIR"
+POSTGRES_HOST=fixture-db.internal "${compose[@]}" --profile tools -f compose.secrets.yaml -f compose.aws.yaml config --format json | python3 -c '
+import json, sys
+services = json.load(sys.stdin)["services"]
+backend = services["backend"]
+assert backend["environment"]["POSTGRES_HOST"] == services["dbclient"]["environment"]["PGHOST"] == "fixture-db.internal"
+assert backend["environment"]["AWS_PROFILE"] == "cp317-production"
+assert any(volume["target"] == "/run/cp317-aws" and volume["read_only"] for volume in backend["volumes"])
+assert any(volume["target"] == "/srv" and volume["read_only"] for volume in services["caddy"]["volumes"])
+'
 caddy_image=$("${compose[@]}" config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["caddy"]["image"])')
 # Provision validation inside an ephemeral container, without host ports or volumes.
 docker run --rm --network none \

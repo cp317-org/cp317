@@ -73,7 +73,7 @@ export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz }: Pr
   }
 
   return <aside id="study-tools" className="study-panel" aria-label="Study tools" hidden={hidden}>
-    <header className="study-heading"><h2>Study tools</h2><p>Ask about your note or test what you know.</p></header>
+    <header className="study-heading"><h2>Study tools</h2><p>{mode === 'api' ? 'Chat and quizzes send your saved note to Amazon Bedrock.' : 'Ask about your note or test what you know.'}</p></header>
     <div className="study-tabs" aria-label="Study tool">
       <button aria-pressed={tab === 'chat'} onClick={() => setTab('chat')}>Ask AI</button>
       <button aria-pressed={tab === 'quiz'} onClick={() => setTab('quiz')}>Practice quiz</button>
@@ -89,7 +89,7 @@ export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz }: Pr
           {messages.map((message, index) => <div className={`chat-message ${message.role}`} key={index}><span className="message-label">{message.role === 'user' ? 'You' : mode === 'demo' ? 'Sample reply' : 'Study companion'}</span><div className="markdown-preview"><Markdown>{message.content}</Markdown></div></div>)}
           {pendingPrompt && <><div className="chat-message user"><span className="message-label">You</span><p>{pendingPrompt}</p></div><p className="loading-state"><span role="status">Preparing a response…</span><span aria-hidden="true"> {elapsedLabel(elapsedMs)}</span></p></>}
         </div>
-        {messages.length === 0 && <div className="prompt-suggestions">{['Explain this note', 'Find knowledge gaps', 'Give me an example'].map(text => <button type="button" key={text} disabled={!ready || Boolean(pendingPrompt)} onClick={() => void send(text)}>{text}<Icon name="arrow" /></button>)}</div>}
+        {messages.length === 0 && <div className="prompt-suggestions">{['Summarize this note', 'Explain this note', 'Find knowledge gaps', 'Give me an example'].map(text => <button type="button" key={text} disabled={!ready || Boolean(pendingPrompt)} onClick={() => void send(text)}>{text}<Icon name="arrow" /></button>)}</div>}
         {chatError && <div className="error" role="alert">{chatError} Your prompt is kept below; send it again to retry.</div>}
         <form className="chat-form" onSubmit={event => { event.preventDefault(); void send() }}>
           <label className="sr-only" htmlFor="chat-prompt">Ask about this note</label>

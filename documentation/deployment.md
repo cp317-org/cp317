@@ -1,6 +1,6 @@
-# Production deployment and Gemini runbook
+# Production deployment and Bedrock runbook
 
-Sprint 2 runbook updated November 13, 2026. No Sprint 2 cloud deployment was performed during this review. The following deployment inventory and live evidence were recorded November 1, 2026 in Toronto (November 2 UTC), and must be rechecked before release. The earlier core application was live: signed-in note/quiz storage and authentication checks passed through Amplify, including after a full server reboot. Backup restoration and a compatible application release switch also passed. Gemini activation is explicitly deferred until the teammate supplies its key and model.
+Sprint 2 runbook updated November 13, 2026. No Sprint 2 cloud deployment was performed during this review. The following deployment inventory and live evidence were recorded November 1, 2026 in Toronto (November 2 UTC), and must be rechecked before release. The earlier core application was live: signed-in note/quiz storage and authentication checks passed through Amplify, including after a full server reboot. Backup restoration and a compatible application release switch also passed. Gemini testing was deferred in that historical run. See the Bedrock procedure below for the current study tools.
 
 ## Deployment inventory
 
@@ -71,11 +71,11 @@ This rewrite is configured for the Amplify app, so the `develop` frontend also u
 
 ## Server configuration
 
-Use [`infra/production.env.example`](../infra/production.env.example) as the list of required values, not as usable credentials. The server file needs a unique Django secret, unique database password, backend hostname, exact allowed hosts, the frontend's HTTPS CSRF origin, and current CloudFront origin ranges. Keep Gemini's two values empty until supplied. The Compose file selects `config.production` and private database host `db` automatically.
+Use [`infra/production.env.example`](../infra/production.env.example) as the list of required values, not as usable credentials. The server file needs a unique Django secret, unique database password, backend hostname, exact allowed hosts, the frontend's HTTPS CSRF origin, and current CloudFront origin ranges. Set the backend’s regional Bedrock configuration as described below. The Compose file selects `config.production` and private database host `db` automatically.
 
 Use `sudoedit /etc/cp317/production.env` on the server when changing secrets. Do not print the complete file, source it into shell command history, commit it, or copy local-development credentials into production. SSH access belongs to authorized team members; keep their private SSH keys on their own computers.
 
-The production commands below use the [runtime key-file setup](aws-handoff.md#production-key-delivery). Pass `CP317_KEK_FILE=/etc/cp317/secrets/local_kek` every time so the script retains the secret overlay when it recreates the backend. The installed wrapper does not remember this path. For a deliberately environment-only deployment, omit that variable (and the `compose.secrets.yaml` flag in raw diagnostic commands), retain the matching `LOCAL_KEK_B64` in the private environment file, and leave `LOCAL_KEK_B64_FILE` blank. Keep the exact existing key; changing its delivery method is not key rotation.
+The production commands below use the [runtime key-file setup](aws-handoff.md#production-key-delivery). Pass `CP317_KEK_FILE=/etc/cp317/secrets/local_kek` and `CP317_AWS_IDENTITY_DIR=/etc/cp317/aws` when recreating the backend to retain its key and workload identity mounts. Verify the running image and compose-file labels before using the active-release pointer. The installed wrapper does not remember this path. For a deliberately environment-only deployment, omit that variable (and the `compose.secrets.yaml` flag in raw diagnostic commands), retain the matching `LOCAL_KEK_B64` in the private environment file, and leave `LOCAL_KEK_B64_FILE` blank. Keep the exact existing key; changing its delivery method is not key rotation.
 
 ## Release an update
 
@@ -91,7 +91,7 @@ GitHub CI validates the frontend, backend, and local Compose stack. It does not 
    scp -i /path/to/your-ssh-key "/tmp/cp317-${release}.tar.gz" ubuntu@77.112.174.47:/tmp/
    ```
 
-   An archive contains committed files only. It does not include uncommitted fixes or ignored environment files. Record the full SHA alongside the short release name.
+   A Git archive contains committed source only. For the Lightsail frontend, also transfer the matching production build from `npm run build` into `frontend/dist` in the candidate release before starting Caddy. Verify the files against the build manifest and record the source SHA. Keep private configuration in the existing host paths.
 
 3. On the server, set `release` to that short SHA and create a new directory. Do not reuse an existing release directory:
 
@@ -104,7 +104,7 @@ GitHub CI validates the frontend, backend, and local Compose stack. It does not 
      sudo tar -xzf "/tmp/cp317-${release}.tar.gz" -C "/srv/cp317/releases/$release"
      cd "/srv/cp317/releases/$release"
      sudo env CP317_RELEASE="$release" CP317_ENV_FILE=/etc/cp317/production.env \
-       CP317_KEK_FILE=/etc/cp317/secrets/local_kek ./scripts/production.sh deploy
+       CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws ./scripts/production.sh deploy
    )
    ```
 
@@ -121,7 +121,7 @@ GitHub CI validates the frontend, backend, and local Compose stack. It does not 
 The installed `/usr/local/bin/cp317` wrapper, tracked as [`infra/cp317`](../infra/cp317), resolves `/srv/cp317/current`, sets `CP317_RELEASE` to its directory name, and runs that release's script. For routine server commands:
 
 ```sh
-sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek cp317 status
+sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws cp317 status
 ```
 
 Use the release-directory command in step 3 for a **new** deployment; the wrapper still points to the previous release until step 4. For backend logs:
@@ -157,10 +157,10 @@ Record each result, its timestamp, and the frontend/backend commits:
 - Direct backend and frontend `/api/health/` both return database-ready JSON over HTTPS.
 - The production frontend opens at sign-in, and login/logout work through Amplify with secure cookies and CSRF validation.
 - Create and edit a note, save it, sign out/in, and reopen it. A second account cannot read or change it.
-- Save and reopen a quiz using a valid fixture while Gemini remains deferred; do not describe this as live AI generation.
+- Save and reopen a fixture quiz to check storage. Record live generation separately.
 - Repeat persistence checks after a backend restart or redeployment. Confirm API responses remain private and uncached.
 - Run the backup restore check, and demonstrate an application rollback with a compatible schema.
-- Complete real Gemini checks only after its key and model are configured.
+- Verify live Bedrock generation with the backend workload role.
 
 ### Deployment evidence
 
@@ -191,14 +191,14 @@ Real AI calls were disabled during API acceptance (`AI=0`); saved-quiz verificat
 On the server:
 
 ```sh
-sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek cp317 backup
+sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws cp317 backup
 ```
 
 The command prints only the resulting custom-format dump path. To verify a dump created by this deployment, copy that path into the following command:
 
 ```sh
 backup_file=/var/backups/cp317/COPY-THE-BACKUP-FILENAME.dump
-sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek cp317 restore-check "$backup_file"
+sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws cp317 restore-check "$backup_file"
 ```
 
 `restore-check` restores into a distinct `cp317_restorecheck_...` database, compares every public table's restored content and sequence values against the dump's own snapshot, then removes the scratch database. It never replaces the production database. The Sprint 2 implementation fingerprints row content independently of row order, so equal row counts cannot conceal changed values. Local tests cover added tables, multiline notes, concurrent source changes after backup, file permissions, failed restores, and scratch cleanup. The older live server count-only restore-check passed with `3` users, `1` note, and `1` quiz, and removed its scratch database.
@@ -234,11 +234,11 @@ Switch during a short API outage; Caddy keeps serving the frontend:
 
 ```sh
 sudo docker stop cp317-production-backend-1
-sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek cp317 backup
+sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws cp317 backup
 sudo cp -p /etc/cp317/production.env /etc/cp317/production.env.before-rds
 sudoedit /etc/cp317/production.env
 sudo cp317 import-backup /var/backups/cp317/COPY-THE-BACKUP-FILENAME.dump
-sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek cp317 restart-backend
+sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws cp317 restart-backend
 ```
 
 In the environment file, set `POSTGRES_HOST` to the RDS endpoint, `POSTGRES_PASSWORD` to the RDS master password and `PGSSLMODE=require`. `import-backup` refuses a non-empty database, restores in a single transaction and compares every public table and sequence with the dump. `restart-backend` then checks the configuration and decrypts every stored user key with the unchanged encryption key before it replaces the backend. Verify `/api/health/`, sign in and confirm existing notes before reopening to users.
@@ -253,39 +253,33 @@ Before deployment, record the previous release directory, image tag, and databas
 previous_release=REVIEWED_PREVIOUS_SHORT_SHA
 cd "/srv/cp317/releases/$previous_release"
 sudo env CP317_RELEASE="$previous_release" CP317_ENV_FILE=/etc/cp317/production.env \
-  CP317_KEK_FILE=/etc/cp317/secrets/local_kek ./scripts/production.sh restart-backend
+  CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws ./scripts/production.sh restart-backend
 ```
 
 The database must already be running. This command checks configuration and stored-key decryption before recreation; it does not migrate or restore the database. If the previous release predates this command or cannot read the current key source/schema, stop for a reviewed recovery plan instead of bypassing the checks with raw Compose. Check health and sign-in before moving `/srv/cp317/current` back. Coordinate the frontend rollback to a compatible successful build or reviewed revert. The initial `678c1f1` → `d2f01a1` → `678c1f1` server switch was tested with persisted note/quiz verification; both releases used the same application code and compatible schema.
 
 Changing an image does not reverse a database migration. If compatibility is uncertain, stop and prepare a recovery plan using the backup and migration history; do not improvise a production restore or erase the volume. A restoration may discard writes made after its backup. Automatic rollback is not implemented.
 
-## Enable Gemini when the teammate supplies it
+## Enable Amazon Bedrock for note chat and quizzes
 
-Live AI acceptance remains pending; core sign-in, notes, and saved-quiz storage can be verified separately. Configure the model and stable encryption key as described in the [AWS handoff](aws-handoff.md#private-backend-configuration-and-preflight). Students can save their personal provider key in the signed-in **API keys** page. To explicitly enable a shared server fallback for users with no saved key, configure:
+The backend uses the Bedrock Runtime `Converse` API with Amazon Nova Lite v1 in Ohio. The application signs requests with the existing certificate-based workload role. Set the following values in the private backend environment.
 
 ```dotenv
-GEMINI_API_KEY=<private backend key>
-GEMINI_MODEL=<model ID available to that key>
+AWS_REGION=us-east-2
+BEDROCK_MODEL_ID=amazon.nova-lite-v1:0
+BEDROCK_TIMEOUT_SECONDS=120
+AWS_CREDENTIAL_MODE=iot
+AWS_IOT_ROLE_ALIAS=cp317-production
+AWS_IOT_CREDENTIAL_ENDPOINT=<project IoT credential endpoint in us-east-2>
 ```
 
-Choose a model available to the key in [Google's model list](https://ai.google.dev/gemini-api/docs/models) or AI Studio. A key alone is insufficient. Keep both settings server-side; never put the key in `VITE_*`, frontend source, Amplify build variables, commits, or issue comments. Follow [Google's API-key guidance](https://ai.google.dev/gemini-api/docs/api-key) and set provider quotas appropriate to the project.
+Update the existing `cp317-backend-identity-production` stack with [the identity template](../infra/backend-identity.yaml), retaining its current storage policy and certificate signing request. Review the change set for an in-place update of the backend role. It permits `bedrock:InvokeModel` on the Ohio model and default Bedrock project. A model listed as active in the catalog can still reject an invocation. [Bedrock Converse permissions](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html)
 
-For production, edit `/etc/cp317/production.env` privately, retain mode `0600`, and use the current release's guarded backend restart. Keep the database running and use the same stable key source:
+Before publishing the backend, check the active release directory, container image, database host, and Caddy frontend mount. The Lightsail hosting branch supports a direct frontend and external PostgreSQL. Preserve these settings and the backend's renewable credentials when applying the provider change. Run the candidate release's production preflight with `--require-ai` and its matching key/identity overlays. A configuration-only restart on an older Gemini image still runs the old code.
 
-```sh
-cd /srv/cp317/current
-release=$(basename "$(pwd -P)")
-sudo env CP317_RELEASE="$release" CP317_ENV_FILE=/etc/cp317/production.env \
-  CP317_KEK_FILE=/etc/cp317/secrets/local_kek ./scripts/production.sh restart-backend --require-ai
-```
+For acceptance, sign in through the production frontend and summarize a short synthetic note. Check for HTTP 200 and an answer supported by the note. Ask a follow-up, generate a five-question quiz, then save and reopen it. Run through the same Lightsail host or Amplify URL the team uses. These steps exercise the backend identity and deployed model. The database health endpoint and offline preflight exercise separate dependencies.
 
-The command builds the candidate image, checks configuration (including the model), and verifies stored-key decryption before recreating only the backend with the same Compose overlay. Failed checks leave the existing backend running. It does not prove provider access or automatically roll back a later startup failure. Use `restart-backend` without `--require-ai` for configuration changes when AI remains intentionally disabled. Do not use raw `docker compose up` for production backend recreation.
-
-No frontend rebuild is needed for these backend-only values. For local development, edit the ignored repository-root `.env` beside `compose.yaml`, stop the running development command with `Ctrl+C`, then restart `npm run dev` so the local Docker/project checks still run.
-
-Verify with a short, non-sensitive note: sign in, request an explanation and follow-up, generate a quiz, save it, then sign out/in and reopen the note and quiz. Check correctness manually and confirm second-user isolation. Measure actual response times through Amplify. The application bounds provider work with `GEMINI_TIMEOUT_SECONDS` (60 seconds by default, at most 120), disables automatic provider retries, and permits two concurrent AI operations per process. Gunicorn has four threads and a 180-second worker timeout. Measure the Amplify/proxy request limit separately; local tests do not establish it. Record real-provider evidence separately from mocked tests and from the core-app deployment.
-
+When Bedrock returns `ValidationException: Operation not allowed`, collect the AWS request ID, UTC timestamp, Region, model ID, and operation. If the project's verification window has passed, the project owner can request review through **AWS Settings → Support → Project support**. [AWS troubleshooting](https://repost.aws/knowledge-center/bedrock-invokemodel-api-error)
 
 ## Sprint 2 release gates
 
@@ -296,7 +290,7 @@ Review the local application and [code/test evidence](sprint-2-readiness.md) bef
 3. Set `RESOURCE_STORAGE_BACKEND=s3`, `S3_BUCKET_NAME`, and `AWS_REGION=us-east-2` in the private server environment. A missing bucket causes safe upload errors, not a silent fallback to ephemeral production disk. Test upload/download for both Markdown and PDF, outsider denial, and denied/missing-object responses against the actual bucket. The current S3 tests use mocked SDK responses.
 4. Back up the existing database before migrations. Migration `core/0002` fails explicitly if existing usernames collide case-insensitively; `forums/0005` fails if legacy reports have invalid targets. Review and resolve any conflicts with the team instead of discarding data. These migrations preserve valid existing content and group memberships.
 5. Deploy the reviewed backend and compatible frontend commits together using the release procedure above. Require CI, secure-cookie/CSRF checks through Amplify, two-user isolation, private-group/file checks, moderator removal, and persistence after restart. Capture commit IDs and timestamped evidence. Production middleware tests use synthetic forwarded HTTPS and do not replace real browser/TLS acceptance.
-6. Configure Gemini privately and verify a real explanation, failed request, generated quiz, save/reopen, response times, and content quality. Automated timeout/output tests are deterministic simulations; they do not prove provider availability or quality.
+6. Configure the Bedrock model and backend role, then verify a real explanation, failed request, generated quiz, save/reopen, response times, and content quality. Automated timeout/output tests are deterministic simulations; they do not prove provider availability or quality.
 7. Verify a database restore and object recovery together. Database dumps contain file metadata, not S3 bytes. A previously issued [signed download](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html) remains usable for up to five minutes even after membership/removal changes. Moderate by hiding the metadata immediately; retain bytes for a deliberate recovery/retention policy. There is no automated object purge or malware scanner in this increment.
 
 Local preflight commands (no cloud changes):

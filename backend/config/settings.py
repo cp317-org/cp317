@@ -107,16 +107,22 @@ REST_FRAMEWORK = {
 CSRF_FAILURE_VIEW = "core.errors.csrf_failure"
 DATA_UPLOAD_MAX_MEMORY_SIZE = 1_048_576
 LOCAL_KEK_B64 = load_local_kek()
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip()
-GEMINI_TIMEOUT_SECONDS = float(os.environ.get("GEMINI_TIMEOUT_SECONDS", "60"))
-if not 0 < GEMINI_TIMEOUT_SECONDS <= 120:
-    raise ImproperlyConfigured("GEMINI_TIMEOUT_SECONDS must be greater than zero and at most 120.")
+AWS_REGION = os.environ.get("AWS_REGION", "us-east-2")
+NOVA_LITE_MODEL_ID = "amazon.nova-lite-v1:0"
+BEDROCK_MODEL_ID = os.environ.get("BEDROCK_MODEL_ID", NOVA_LITE_MODEL_ID).strip()
+if BEDROCK_MODEL_ID and (AWS_REGION != "us-east-2" or BEDROCK_MODEL_ID != NOVA_LITE_MODEL_ID):
+    raise ImproperlyConfigured("Bedrock requires the in-Region Nova Lite model in us-east-2.")
+try:
+    BEDROCK_TIMEOUT_SECONDS = float(os.environ.get("BEDROCK_TIMEOUT_SECONDS", "120"))
+except ValueError:
+    raise ImproperlyConfigured("BEDROCK_TIMEOUT_SECONDS must be numeric.") from None
+if not 0 < BEDROCK_TIMEOUT_SECONDS <= 120:
+    raise ImproperlyConfigured("BEDROCK_TIMEOUT_SECONDS must be greater than zero and at most 120.")
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
     "handlers": {"console": {"class": "logging.StreamHandler"}},
-    "loggers": {"core.gemini": {"handlers": ["console"], "level": "INFO", "propagate": False}},
+    "loggers": {"core.bedrock": {"handlers": ["console"], "level": "INFO", "propagate": False}},
 }
 # shortcut: local-memory throttles suit single-process development only; configure
 # a shared cache and provider quotas before a multi-worker deployment.
@@ -136,6 +142,5 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 RESOURCE_STORAGE_BACKEND = os.environ.get("RESOURCE_STORAGE_BACKEND", "local")
 RESOURCE_STORAGE_ROOT = Path(os.environ.get("RESOURCE_STORAGE_ROOT", str(BASE_DIR / "media")))
 S3_BUCKET_NAME = os.environ.get("S3_BUCKET_NAME", "").strip()
-AWS_REGION = os.environ.get("AWS_REGION", "us-east-2")
 RESOURCE_MAX_BYTES = 10 * 1024 * 1024
 REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]["resource_upload"] = "10/min"
