@@ -67,6 +67,7 @@ export function ApplicationShell({ mode, onModeChange, username, onSignOut }: { 
         <div className="header-actions">
           {mode === 'api' && <HealthStatus />}
           {onSignOut && <><span className="text-muted">{username}</span><Button className="button quiet" disabled={saving} onClick={() => void logout()}>Sign out</Button></>}
+          <span className="mode-indicator">{mode === 'demo' ? 'Browser storage mode' : 'Backend API mode'}</span>
           {import.meta.env.DEV && <label className="mode-control"><span>Data source</span>
             <select value={mode} disabled={saving} onChange={event => {
               if (canLeave()) onModeChange(event.target.value as Mode)
@@ -78,13 +79,6 @@ export function ApplicationShell({ mode, onModeChange, username, onSignOut }: { 
         </div>
       </header>
       {logoutError && <p role="alert" className="error">{logoutError}</p>}
-      <div className="mode-banner" hidden={section !== 'workspace'}>
-        <span className="status-dot" aria-hidden="true" />
-        {mode === 'demo'
-          ? 'Browser demo · Saved on this device. AI responses are samples.'
-          : 'Your workspace · Notes and saved quizzes are private to your account.'}
-      </div>
-
       <div hidden={!collaborationActive}>{mode === 'api' && username
         ? <CollaborationRoutes active={collaborationActive} section={section === 'communities' ? 'communities' : 'discussions'} username={username}
             onReturnToNote={workspace.view === 'notes' && (workspace.draft.id || workspace.dirty) ? () => {
@@ -98,6 +92,12 @@ export function ApplicationShell({ mode, onModeChange, username, onSignOut }: { 
       <WorkspacePage model={workspace} mode={mode} active={section === 'workspace'} onAccountVideos={() => {
         if (canLeave()) { workspace.openVideo(null); onModeChange('api') }
       }} />
+      <footer className="workspace-footer" hidden={section !== 'workspace'}>
+        <div className="workspace-footer-brand"><strong>Studyspace</strong><span>Created by AD, DC, EL, GB, GM</span></div>
+        <p>{mode === 'demo'
+          ? 'Browser demo · Saved on this device. AI responses are samples.'
+          : 'Your workspace · Notes and saved quizzes are private to your account.'}</p>
+      </footer>
     </div>
   )
 }

@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createStudyClient } from '../../shared/api/study-client'
 import type { Mode, Note, NoteInput, Quiz, QuizDraft } from '../../shared/api/study-client'
 
 type WorkspaceView = 'notes' | 'quizzes' | 'videos'
+export type OpenNoteTab = { key: string; note: NoteInput }
 
 function videoFromHash() {
   const match = window.location.hash.match(/^#videos(?:\/(.*))?$/)
@@ -26,6 +27,9 @@ export function useWorkspace(mode: Mode, onSignOut?: () => Promise<void>) {
   const [notes, setNotes] = useState<Note[]>([])
   const [quizzes, setQuizzes] = useState<Quiz[]>([])
   const [draft, setDraft] = useState<NoteInput>(blankNote)
+  const [openTabs, setOpenTabs] = useState<OpenNoteTab[]>([])
+  const [activeTabKey, setActiveTabKey] = useState('')
+  const nextTabId = useRef(0)
   const [view, selectView] = useState<WorkspaceView>(() => {
     if (mode === 'api' && videoFromHash() !== undefined) return 'videos'
     return window.history.state?.workspaceView === 'quizzes' ? 'quizzes' : 'notes'
@@ -62,7 +66,11 @@ export function useWorkspace(mode: Mode, onSignOut?: () => Promise<void>) {
     void client.listNotes().then(items => {
       if (!active) return
       setNotes(items)
-      setDraft(items.find(note => note.id === window.history.state?.selectedNote) ?? items[0] ?? blankNote)
+      const initialNote = items.find(note => note.id === window.history.state?.selectedNote) ?? items[0] ?? blankNote
+      const initialKey = initialNote.id ? `note-${initialNote.id}` : `draft-${++nextTabId.current}`
+      setDraft(initialNote)
+      setOpenTabs([{ key: initialKey, note: initialNote }])
+      setActiveTabKey(initialKey)
     }).catch(error => { if (active) setNotesError(errorMessage(error)) })
       .finally(() => { if (active) setNotesLoading(false) })
     void client.listQuizzes().then(items => {
@@ -128,11 +136,74 @@ export function useWorkspace(mode: Mode, onSignOut?: () => Promise<void>) {
 
   function openNote(note: NoteInput) {
     if (note.id === draft.id && note.id) { setView('notes'); setLibraryOpen(false); return }
-    if (!canLeave()) return
+    const existing = note.id ? openTabs.find(tab => tab.note.id === note.id) : undefined
+    const nextKey = existing?.key ?? (note.id ? `note-${note.id}` : `draft-${++nextTabId.current}`)
+    setOpenTabs(current => {
+      const synced = current.map(tab => tab.key === activeTabKey ? { ...tab, note: draft } : tab)
+      return existing ? synced : [...synced, { key: nextKey, note }]
+    })
     setLibraryOpen(false)
-    setDraft(note)
-    window.history.replaceState({ ...window.history.state, selectedNote: note.id ?? null }, '')
+    setDraft(existing?.note ?? note)
+    setActiveTabKey(nextKey)
+    const selected = existing?.note ?? note
+    window.history.replaceState({ ...window.history.state, selectedNote: selected.id ?? null }, '')
     setView('notes')
+    setPreview(false)
+    setSaveStatus('')
+    setSaveError('')
+  }
+
+  function createNewNote() {
+    const key = `draft-${++nextTabId.current}`
+    setOpenTabs(current => [...current.map(tab => tab.key === activeTabKey ? { ...tab, note: draft } : tab), { key, note: blankNote }])
+    setActiveTabKey(key)
+    setDraft(blankNote)
+    setLibraryOpen(false)
+    window.history.replaceState({ ...window.history.state, selectedNote: null }, '')
+    setView('notes')
+    setPreview(false)
+    setSaveStatus('')
+    setSaveError('')
+  }
+
+  function selectNoteTab(key: string) {
+    if (key === activeTabKey) return
+    const selected = openTabs.find(tab => tab.key === key)
+    if (!selected) return
+    setOpenTabs(current => current.map(tab => tab.key === activeTabKey ? { ...tab, note: draft } : tab))
+    setActiveTabKey(key)
+    setDraft(selected.note)
+    window.history.replaceState({ ...window.history.state, selectedNote: selected.note.id ?? null }, '')
+    setLibraryOpen(false)
+    setView('notes')
+    setPreview(false)
+    setSaveStatus('')
+    setSaveError('')
+  }
+
+  function closeNoteTab(key: string) {
+    const closing = openTabs.find(tab => tab.key === key)
+    if (!closing || !openTabs.length) return
+    const closingSaved = closing.note.id ? notes.find(note => note.id === closing.note.id) : undefined
+    const closingDirty = key === activeTabKey ? dirty : closingSaved
+      ? closing.note.title !== closingSaved.title || closing.note.content !== closingSaved.content
+      : Boolean(closing.note.title || closing.note.content)
+    if (closingDirty && !window.confirm('Discard the unsaved changes to this note?')) return
+    const remaining = openTabs.filter(tab => tab.key !== key)
+    if (key !== activeTabKey) {
+      setOpenTabs(remaining.map(tab => tab.key === activeTabKey ? { ...tab, note: draft } : tab))
+      return
+    }
+    if (!remaining.length) {
+      const newKey = `draft-${++nextTabId.current}`
+      remaining.push({ key: newKey, note: blankNote })
+    }
+    const oldIndex = openTabs.findIndex(tab => tab.key === key)
+    const next = remaining[Math.min(oldIndex, remaining.length - 1)]
+    setOpenTabs(remaining)
+    setActiveTabKey(next.key)
+    setDraft(next.note)
+    window.history.replaceState({ ...window.history.state, selectedNote: next.note.id ?? null }, '')
     setPreview(false)
     setSaveStatus('')
     setSaveError('')
@@ -152,6 +223,7 @@ export function useWorkspace(mode: Mode, onSignOut?: () => Promise<void>) {
       const note = await client.saveNote({ ...draft, title: draft.title.trim() })
       setNotes(current => [note, ...current.filter(item => item.id !== note.id)])
       setDraft(note)
+      setOpenTabs(current => current.map(tab => tab.key === activeTabKey ? { ...tab, note } : tab))
       window.history.replaceState({ ...window.history.state, selectedNote: note.id }, '')
       setSaveStatus(mode === 'demo' ? 'Saved in this browser.' : 'Saved to your account.')
     } catch (error) { setSaveError(errorMessage(error)) }
@@ -189,6 +261,7 @@ export function useWorkspace(mode: Mode, onSignOut?: () => Promise<void>) {
     notesError, quizzesError, saveError, logoutError, saveStatus, saving, libraryOpen,
     setLibraryOpen, savedNote, dirty, activeQuiz, canLeave, openNote, editNote,
     saveNote, saveQuiz, reload, logout, term, filteredNotes, filteredQuizzes, words,
+    openTabs, activeTabKey, selectNoteTab, closeNoteTab, createNewNote,
   }
 }
 export type WorkspaceModel = ReturnType<typeof useWorkspace>

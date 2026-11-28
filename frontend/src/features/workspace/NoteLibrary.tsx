@@ -5,7 +5,6 @@ import { Button } from '../../shared/components/Button'
 import { Icon } from '../../shared/components/Icon'
 import { noteDate } from '../../shared/utils/format'
 import type { Mode } from '../../shared/api/study-client'
-import { blankNote } from './useWorkspace'
 import type { WorkspaceModel } from './useWorkspace'
 import './note-search.css'
 
@@ -21,7 +20,7 @@ function NoteExcerpt({ content, term }: { content: string; term: string }) {
 }
 
 export function NoteLibrary({ model, mode, videos }: { model: WorkspaceModel; mode: Mode; videos: VideoLibrary }) {
-  const { libraryOpen, view, notes, quizzes, setView, setSearch, search, saving, notesLoading, openNote, quizzesLoading, notesError, quizzesError, reload, filteredNotes, draft, filteredQuizzes, selectedQuiz, setSelectedQuiz, setLibraryOpen, term } = model
+  const { libraryOpen, view, notes, quizzes, setView, setSearch, search, saving, notesLoading, openNote, createNewNote, quizzesLoading, notesError, quizzesError, reload, filteredNotes, draft, filteredQuizzes, selectedQuiz, setSelectedQuiz, setLibraryOpen, term } = model
   const [filter, setFilter] = useState<'all' | 'saved' | 'favorites'>('all')
   const searchField = useRef<HTMLInputElement>(null)
   const showingVideos = view === 'videos'
@@ -62,7 +61,7 @@ export function NoteLibrary({ model, mode, videos }: { model: WorkspaceModel; mo
               {!videos.loading && !videos.error && !matches.length && <p className="empty-state">{term || filter !== 'all' ? 'No videos match this view.' : 'Your generated videos will appear here.'}</p>}
             </>}
           </> : <>
-          {view === 'notes' && <Button className="button secondary new-note" type="button" disabled={saving || notesLoading} onClick={() => { openNote(blankNote); setSearch('') }}>
+          {view === 'notes' && <Button className="button secondary new-note" type="button" disabled={saving || notesLoading} onClick={() => { createNewNote(); setSearch('') }}>
             <Icon name="plus" /> New note
           </Button>}
           {(view === 'notes' ? notesLoading : quizzesLoading) && <p className="loading-state" role="status">Loading your {view}…</p>}
@@ -86,7 +85,6 @@ export function NoteLibrary({ model, mode, videos }: { model: WorkspaceModel; mo
             {term ? 'No matches. Try a different search.' : view === 'notes' ? 'Your first note starts here.' : 'Generate a quiz from a note, then save it here.'}
           </p>}
           </>}
-          <div className="library-footer"><span className="status-dot" aria-hidden="true" />{mode === 'demo' ? 'Stored on this device' : 'Backend API mode'}</div>
         </aside>
   )
 }

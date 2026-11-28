@@ -29,7 +29,7 @@ it('announces quiz generation while pending and exposes generation errors', asyn
   let reject!: (error: Error) => void
   const client = { ...createStudyClient('demo'), generateQuiz: vi.fn(() => new Promise<QuizDraft>((_, fail) => { reject = fail })) }
   const { container } = render(<StudyPanel client={client} note={note} ready mode="api" hidden={false} onSaveQuiz={client.saveQuiz} onOpenSavedQuiz={vi.fn()} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Practice quiz' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Quizzes' }))
   const liveRegion = container.querySelector('p[aria-live="polite"]')
   expect(liveRegion).toBeEmptyDOMElement()
   fireEvent.click(screen.getByRole('button', { name: 'Generate quiz' }))

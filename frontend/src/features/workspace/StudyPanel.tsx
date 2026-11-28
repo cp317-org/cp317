@@ -73,11 +73,10 @@ export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz, onOp
   }
 
   return <aside id="study-tools" className="study-panel" aria-label="Study tools" hidden={hidden}>
-    <header className="study-heading"><h2>Study tools</h2><p>Choose a study tool for your saved note.</p></header>
     <div className="study-tabs" aria-label="Study tool">
       <button aria-pressed={tab === 'chat'} onClick={() => setTab('chat')}>Ask AI</button>
-      <button aria-pressed={tab === 'quiz'} onClick={() => setTab('quiz')}>Practice quiz</button>
-      {onOpenVideo && <button aria-pressed={tab === 'video'} onClick={() => setTab('video')}>Video</button>}
+      <button aria-pressed={tab === 'quiz'} onClick={() => setTab('quiz')}>Quizzes</button>
+      {onOpenVideo && <button aria-pressed={tab === 'video'} onClick={() => setTab('video')}>Videos</button>}
     </div>
     <div className="study-content">
       <p className="context-note">{note ? <>Using <strong>{note.title}</strong></> : 'Start with a note.'}</p>
@@ -93,6 +92,7 @@ export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz, onOp
         <p aria-live="polite" aria-atomic="true" role={pendingPrompt ? 'status' : undefined} className={pendingPrompt ? 'loading-state' : 'sr-only'}>{pendingPrompt && <>Preparing a response…<span aria-hidden="true"> {elapsedLabel(elapsedMs)}</span></>}</p>
         {messages.length === 0 && <div className="prompt-suggestions">{['Explain this note', 'Find knowledge gaps', 'Give me an example'].map(text => <button type="button" key={text} disabled={!ready || Boolean(pendingPrompt)} onClick={() => void send(text)}>{text}<Icon name="arrow" /></button>)}</div>}
         {chatError && <div className="error" role="alert">{chatError} Your prompt is kept below; send it again to retry.</div>}
+        <p className="panel-hint ai-disclaimer">AI can make mistakes. Check answers against your course materials.</p>
         <form className="chat-form" onSubmit={event => { event.preventDefault(); void send() }}>
           <label className="sr-only" htmlFor="chat-prompt">Ask about this note</label>
           <textarea id="chat-prompt" rows={3} maxLength={4000} value={prompt} disabled={!ready || Boolean(pendingPrompt)} placeholder="Ask about this note…" onChange={event => setPrompt(event.target.value)} />
@@ -118,7 +118,7 @@ export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz, onOp
           {savedQuizId ? <p className="notice" role="status">Quiz saved. Open it to record your attempts.</p> : <QuizView key={quizVersion} quiz={quiz} />}
         </>}
       </>}
-      <p className="panel-hint ai-disclaimer">AI can make mistakes. Check answers against your course materials.</p>
+      {tab !== 'chat' && <p className="panel-hint ai-disclaimer">AI can make mistakes. Check answers against your course materials.</p>}
     </div>
   </aside>
 }

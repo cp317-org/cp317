@@ -16,6 +16,16 @@ async function openDemo() {
 }
 
 describe('notes workspace', () => {
+  it('keeps the study pane divider aligned with pointer movement', async () => {
+    await openDemo()
+    const workspace = document.querySelector('.workspace') as HTMLElement
+    const divider = screen.getByRole('separator', { name: 'Resize study pane' })
+    fireEvent.pointerDown(divider, { pointerId: 1, clientX: 500 })
+    fireEvent.pointerMove(divider, { pointerId: 1, clientX: 520 })
+    fireEvent.pointerUp(divider, { pointerId: 1, clientX: 520 })
+    expect(workspace.style.getPropertyValue('--study-pane-width')).toBe('300px')
+  })
+
   it('opens the phone library from Notes and returns focus after choosing a note', async () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true }))
     await openDemo()
@@ -38,7 +48,7 @@ describe('notes workspace', () => {
     await act(async () => { window.history.back() })
     await waitFor(() => expect(screen.getByLabelText('Markdown note')).toBeVisible())
     expect(screen.getByLabelText('Markdown note')).toHaveValue('My unfinished paragraph')
-    expect(screen.getByText('Unsaved changes')).toBeVisible()
+    expect(screen.getByText('Not saved')).toBeVisible()
   })
 
   it('creates, edits, searches, previews, and reopens a persisted note without a backend', async () => {
@@ -63,15 +73,19 @@ describe('notes workspace', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  it('preserves unsaved work when navigation is declined and disables tools until saved', async () => {
+  it('keeps unsaved work in its own note tab and guards leaving the workspace', async () => {
     await openDemo()
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     fireEvent.change(screen.getByLabelText('Markdown note'), { target: { value: 'Unsaved important text' } })
     expect(screen.getByRole('button', { name: /explain this note/i })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: /Designing a REST API/ }))
-    expect(confirm).toHaveBeenCalledOnce()
+    expect(confirm).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('Note title')).toHaveValue('Designing a REST API')
+    expect(screen.getAllByRole('tab')).toHaveLength(2)
+    fireEvent.click(screen.getByRole('tab', { name: 'Scrum fundamentals' }))
     expect(screen.getByLabelText('Markdown note')).toHaveValue('Unsaved important text')
     fireEvent.change(screen.getByRole('combobox', { name: 'Data source' }), { target: { value: 'api' } })
+    expect(confirm).toHaveBeenCalledOnce()
     expect(screen.getByRole('combobox', { name: 'Data source' })).toHaveValue('demo')
     const event = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(event)
@@ -92,7 +106,7 @@ describe('notes workspace', () => {
     expect(screen.queryByText('Sample reply')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Ask about this note')).toHaveValue('')
     expect(screen.getByRole('button', { name: 'Explain this note' })).toBeEnabled()
-    fireEvent.click(screen.getByRole('button', { name: 'Practice quiz' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Quizzes' }))
     fireEvent.click(screen.getByRole('button', { name: 'Generate quiz' }))
     await screen.findByRole('button', { name: 'Save quiz' })
     fireEvent.click(screen.getByRole('button', { name: 'Saved quizzes' }))
@@ -157,7 +171,7 @@ describe('backend integration', () => {
     await openDemo()
     fireEvent.change(screen.getByRole('combobox', { name: 'Data source' }), { target: { value: 'api' } })
     await waitFor(() => expect(screen.getByLabelText('Note title')).toHaveValue('Backend note'))
-    fireEvent.click(screen.getByRole('button', { name: 'Practice quiz' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Quizzes' }))
     fireEvent.click(screen.getByRole('button', { name: 'Generate quiz' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Save quiz' }))
     await screen.findByText(/Quiz saved. Open it to record your attempts/)
