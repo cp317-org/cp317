@@ -64,7 +64,7 @@ class AIFailureApiTests(TestCase):
         self.assertNotIn("outcome=ok", logged.output[0])
 
 
-@override_settings(AWS_REGION="us-east-2", BEDROCK_MODEL_ID="amazon.nova-lite-v1:0", BEDROCK_TIMEOUT_SECONDS=10)
+@override_settings(AWS_REGION="us-east-1", BEDROCK_MODEL_ID="amazon.nova-lite-v1:0", BEDROCK_TIMEOUT_SECONDS=10)
 class BedrockTests(SimpleTestCase):
     def setUp(self):
         self.factory = self.enterContext(patch("core.bedrock._client"))
@@ -135,10 +135,9 @@ class BedrockTests(SimpleTestCase):
             with self.assertRaises(bedrock.AIError):
                 bedrock.generate_quiz("note")
 
-    def test_disabled_model_wrong_region_or_profile_never_contacts_bedrock(self):
-        for region, model in (("us-east-2", ""), ("us-east-1", "amazon.nova-lite-v1:0"),
-                              ("us-east-2", "us.amazon.nova-lite-v1:0")):
-            with self.subTest(region=region, model=model), override_settings(AWS_REGION=region, BEDROCK_MODEL_ID=model):
+    def test_disabled_model_or_cross_region_profile_never_contacts_bedrock(self):
+        for model in ("", "us.amazon.nova-lite-v1:0"):
+            with self.subTest(model=model), override_settings(BEDROCK_MODEL_ID=model):
                 with self.assertRaises(bedrock.AIError) as result:
                     bedrock.explain_note("note", self.messages)
                 self.assertEqual(result.exception.code, "unavailable")
@@ -220,6 +219,7 @@ class BedrockClientTests(SimpleTestCase):
             self.assertEqual(kwargs["config"].signature_version, "v4")
             self.assertTrue(kwargs["config"].ignore_configured_endpoint_urls)
 
+    @override_settings(AWS_REGION="us-east-1")
     def test_dedicated_inference_profile_and_existing_s3_environment_sign_as_separate_identities(self):
         # Exercise the pinned SDK's actual credential resolution and signing, entirely offline.
         with TemporaryDirectory() as directory:
@@ -249,6 +249,8 @@ class BedrockClientTests(SimpleTestCase):
                 s3_query = parse_qs(urlsplit(s3_url).query)
                 bedrock_query = parse_qs(urlsplit(bedrock_url).query)
                 self.assertEqual(s3_query["X-Amz-Credential"][0].split("/")[0], "storage-test-key")
+                self.assertEqual(s3_query["X-Amz-Credential"][0].split("/")[2], "us-east-1")
+                self.assertEqual(bedrock_query["X-Amz-Credential"][0].split("/")[2], "us-east-2")
                 self.assertNotIn("X-Amz-Security-Token", s3_query)
                 self.assertEqual(bedrock_query["X-Amz-Credential"][0].split("/")[0], "inference-test-key")
                 self.assertEqual(bedrock_query["X-Amz-Security-Token"], ["test-process-token"])

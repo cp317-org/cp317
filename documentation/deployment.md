@@ -265,7 +265,6 @@ Changing an image does not reverse a database migration. If compatibility is unc
 The backend uses the Bedrock Runtime `Converse` API with Amazon Nova Lite v1 in Ohio. The application signs requests with the existing certificate-based workload role. Set the following values in the private backend environment.
 
 ```dotenv
-AWS_REGION=us-east-2
 BEDROCK_MODEL_ID=amazon.nova-lite-v1:0
 BEDROCK_TIMEOUT_SECONDS=120
 AWS_CREDENTIAL_MODE=bedrock-iot
@@ -273,7 +272,7 @@ AWS_IOT_ROLE_ALIAS=cp317-production
 AWS_IOT_CREDENTIAL_ENDPOINT=<project IoT credential endpoint in us-east-2>
 ```
 
-On the current Lightsail host, S3 uses credentials already supplied by the backend environment. Keep its bucket, profile settings and credentials as configured. Pass `CP317_BEDROCK_IDENTITY_DIR=/etc/cp317/aws` on the candidate release command to add `compose.bedrock.yaml`. Bedrock alone selects the `cp317-production` SDK profile. Install the matching `infra/cp317` wrapper at cutover so subsequent restarts and cron backups select this overlay from the persisted `AWS_CREDENTIAL_MODE`. Verify an existing private resource download after recreation.
+On the current Lightsail host, S3 uses credentials already supplied by the backend environment. Keep its bucket, `AWS_REGION`, profile settings and credentials as configured. The Bedrock client always signs in `us-east-2` independently of S3. Pass `CP317_BEDROCK_IDENTITY_DIR=/etc/cp317/aws` on the candidate release command to add `compose.bedrock.yaml`. Bedrock alone selects the `cp317-production` SDK profile. Install the matching `infra/cp317` wrapper at cutover so subsequent restarts and cron backups select this overlay from the persisted `AWS_CREDENTIAL_MODE`. Verify an existing private resource download after recreation.
 
 Deployments using a single certificate identity for both S3 and Bedrock can retain `AWS_CREDENTIAL_MODE=iot` and `CP317_AWS_IDENTITY_DIR=/etc/cp317/aws`. Those deployments require file access to their actual storage bucket on the same role.
 
@@ -291,7 +290,7 @@ Review the local application and [code/test evidence](sprint-2-readiness.md) bef
 
 1. Confirm the selected Region in **AWS Settings → View all projects → Overview → Additional Info → Region**. Local profile `cp317` is configured for `us-east-2`. Refresh the expired CLI session, check the paid/free plan with `aws freetier get-account-plan-state`, and check spend status in **AWS Settings → Billing**. No AWS resource was created in this review.
 2. Provision or identify a private S3 bucket in `us-east-2`: enable Block Public Access, bucket-owner-enforced ownership, default encryption, versioning, and an [incomplete-multipart cleanup lifecycle](https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpu-abort-incomplete-mpu-lifecycle-config.html). Give only the backend service scoped access to `resources/*` for object put/get/delete and multipart cleanup. Keep credentials server-side through the SDK credential chain; never use public ACLs or browser credentials. Choose the service credential mechanism with the operator before deployment.
-3. Set `RESOURCE_STORAGE_BACKEND=s3`, `S3_BUCKET_NAME`, and `AWS_REGION=us-east-2` in the private server environment. A missing bucket causes safe upload errors, not a silent fallback to ephemeral production disk. Test upload/download for both Markdown and PDF, outsider denial, and denied/missing-object responses against the actual bucket. The current S3 tests use mocked SDK responses.
+3. Set `RESOURCE_STORAGE_BACKEND=s3`, `S3_BUCKET_NAME`, and `AWS_REGION` in the private server environment. `AWS_REGION` must be the bucket's own Region: `us-east-2` for the stack, or `us-east-1` for a bucket created there. The server can be in a different Region, but S3 rejects download links signed for the wrong one. A missing bucket causes safe upload errors, not a silent fallback to ephemeral production disk. Test upload/download for both Markdown and PDF, outsider denial, and denied/missing-object responses against the actual bucket. The current S3 tests use mocked SDK responses.
 4. Back up the existing database before migrations. Migration `core/0002` fails explicitly if existing usernames collide case-insensitively; `forums/0005` fails if legacy reports have invalid targets. Review and resolve any conflicts with the team instead of discarding data. These migrations preserve valid existing content and group memberships.
 5. Deploy the reviewed backend and compatible frontend commits together using the release procedure above. Require CI, secure-cookie/CSRF checks through Amplify, two-user isolation, private-group/file checks, moderator removal, and persistence after restart. Capture commit IDs and timestamped evidence. Production middleware tests use synthetic forwarded HTTPS and do not replace real browser/TLS acceptance.
 6. Configure the Bedrock model and backend role, then verify a real explanation, failed request, generated quiz, save/reopen, response times, and content quality. Automated timeout/output tests are deterministic simulations; they do not prove provider availability or quality.

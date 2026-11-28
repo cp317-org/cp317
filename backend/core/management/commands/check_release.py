@@ -10,6 +10,7 @@ from django.core.management.base import BaseCommand, CommandError
 
 from core.auth_crypto import KeyStorageError, validate_local_kek
 from config.aws_credentials import CredentialProcessError, validate_configuration
+from resources.storage import BUCKET_REGIONS
 
 
 def placeholder(value):
@@ -75,8 +76,9 @@ class Command(BaseCommand):
         if not safe_proxies:
             problems.append("Set CLOUDFRONT_TRUSTED_PROXIES to current AWS origin-facing CIDRs; no broad/private placeholders.")
         bucket = settings.S3_BUCKET_NAME
-        if settings.RESOURCE_STORAGE_BACKEND != "s3" or settings.AWS_REGION != "us-east-2":
-            problems.append("Production resources require RESOURCE_STORAGE_BACKEND=s3 and AWS_REGION=us-east-2.")
+        if settings.RESOURCE_STORAGE_BACKEND != "s3" or settings.AWS_REGION not in BUCKET_REGIONS:
+            problems.append("Production resources require RESOURCE_STORAGE_BACKEND=s3 and AWS_REGION set to the "
+                            f"bucket's own Region ({' or '.join(sorted(BUCKET_REGIONS))}).")
         if (not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", bucket) or ".." in bucket
                 or re.fullmatch(r"[0-9.]+", bucket) or placeholder(bucket)):
             problems.append("Set S3_BUCKET_NAME to the private study-resource bucket.")
@@ -111,5 +113,5 @@ class Command(BaseCommand):
         if not settings.BEDROCK_MODEL_ID:
             self.stdout.write("AI is disabled. Live AI acceptance remains pending.")
         else:
-            self.stdout.write(f"Bedrock model {settings.BEDROCK_MODEL_ID} selected in {settings.AWS_REGION}.")
+            self.stdout.write(f"Bedrock model {settings.BEDROCK_MODEL_ID} selected in {settings.BEDROCK_REGION}.")
         self.stdout.write("Verify live bucket access, backend model invocation and hosted chat/quiz responses.")

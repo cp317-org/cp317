@@ -108,9 +108,11 @@ CSRF_FAILURE_VIEW = "core.errors.csrf_failure"
 DATA_UPLOAD_MAX_MEMORY_SIZE = 1_048_576
 LOCAL_KEK_B64 = load_local_kek()
 AWS_REGION = os.environ.get("AWS_REGION", "us-east-2")
+# Inference stays in the project Region regardless of the bucket signing Region.
+BEDROCK_REGION = "us-east-2"
 NOVA_LITE_MODEL_ID = "amazon.nova-lite-v1:0"
 BEDROCK_MODEL_ID = os.environ.get("BEDROCK_MODEL_ID", NOVA_LITE_MODEL_ID).strip()
-if BEDROCK_MODEL_ID and (AWS_REGION != "us-east-2" or BEDROCK_MODEL_ID != NOVA_LITE_MODEL_ID):
+if BEDROCK_MODEL_ID and BEDROCK_MODEL_ID != NOVA_LITE_MODEL_ID:
     raise ImproperlyConfigured("Bedrock requires the in-Region Nova Lite model in us-east-2.")
 try:
     BEDROCK_TIMEOUT_SECONDS = float(os.environ.get("BEDROCK_TIMEOUT_SECONDS", "120"))

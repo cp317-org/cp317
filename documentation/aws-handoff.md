@@ -92,7 +92,6 @@ Use `sudoedit /etc/cp317/production.env` on the server and retain root ownership
 ```dotenv
 RESOURCE_STORAGE_BACKEND=s3
 S3_BUCKET_NAME=cp317-study-resources-studyresourcesbucket-n32oksemxyzb
-AWS_REGION=us-east-2
 AWS_CREDENTIAL_MODE=bedrock-iot
 AWS_IOT_ROLE_ALIAS=cp317-production
 AWS_IOT_CREDENTIAL_ENDPOINT=<existing project IoT credential endpoint>
@@ -162,7 +161,7 @@ No real key upload was run during this preparation. The helper does not create e
 
 When an authenticated student asks for a summary or a quiz, Django sends the saved note to Amazon Nova Lite using the Bedrock Runtime `Converse` API in `us-east-2`. The Bedrock client explicitly selects `cp317-production` and requires the certificate credential process. Students can generate from a note after signing in. Older encrypted user-key records remain available for legacy account management and recovery.
 
-Set `AWS_CREDENTIAL_MODE=bedrock-iot` in the private production environment and pass `CP317_BEDROCK_IDENTITY_DIR=/etc/cp317/aws` to the candidate release script. The overlay mounts the SDK profile, certificate and private key read-only in the backend. The S3 client uses the same environment credentials it used before the upgrade. Keep the host’s existing S3 settings. `compose.aws.yaml` with `CP317_AWS_IDENTITY_DIR` is for deployments whose certificate role already serves both S3 and Bedrock.
+Set `AWS_CREDENTIAL_MODE=bedrock-iot` in the private production environment and pass `CP317_BEDROCK_IDENTITY_DIR=/etc/cp317/aws` to the candidate release script. The overlay mounts the SDK profile, certificate and private key read-only in the backend. The S3 client uses the same environment credentials it used before the upgrade. Keep the host’s existing S3 settings, including `AWS_REGION` for signing requests in its bucket’s region. Bedrock always targets `us-east-2`. `compose.aws.yaml` with `CP317_AWS_IDENTITY_DIR` is for deployments whose certificate role already serves both S3 and Bedrock.
 
 From the new reviewed release directory, run preflight before deployment:
 

@@ -145,8 +145,8 @@ def _service_error(exc):
 
 
 def _converse(messages, *, quiz=False):
-    region, model = settings.AWS_REGION, settings.BEDROCK_MODEL_ID
-    if region != "us-east-2" or model != settings.NOVA_LITE_MODEL_ID:
+    model = settings.BEDROCK_MODEL_ID
+    if model != settings.NOVA_LITE_MODEL_ID:
         raise AIError("AI is not configured. Notes and saved quizzes are still available.", "unavailable")
     timeout = settings.BEDROCK_TIMEOUT_SECONDS
     request = {
@@ -169,7 +169,7 @@ def _converse(messages, *, quiz=False):
         raise AIError("AI is busy. Please try again shortly.", "unavailable")
     deadline = time.monotonic() + timeout
     try:
-        pending = _workers.submit(_invoke, region, timeout, deadline, request)
+        pending = _workers.submit(_invoke, settings.BEDROCK_REGION, timeout, deadline, request)
     except RuntimeError:
         _provider_slots.release()
         raise AIError("AI is temporarily unavailable. Please try again later.", "unavailable") from None

@@ -10,6 +10,7 @@ from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from forums.models import Forum, Group, GroupMembership
+from . import storage
 from .models import Resource
 
 
@@ -162,8 +163,19 @@ class ResourceTests(TestCase):
             factory.assert_not_called()
         self.assertFalse(Resource.objects.exists())
 
-    @override_settings(RESOURCE_STORAGE_BACKEND="s3", S3_BUCKET_NAME="private-study", AWS_REGION="us-east-1")
+    @override_settings(RESOURCE_STORAGE_BACKEND="s3", S3_BUCKET_NAME="private-study", AWS_REGION="eu-west-1")
     def test_wrong_storage_region_does_not_contact_aws(self):
         with patch("resources.storage.s3_client") as factory:
             self.assertEqual(self.upload().status_code, 503)
             factory.assert_not_called()
+
+    @override_settings(RESOURCE_STORAGE_BACKEND="s3", S3_BUCKET_NAME="private-study", AWS_REGION="us-east-1")
+    def test_bucket_in_us_east_1_gets_links_signed_for_its_own_region(self):
+        storage.s3_client.cache_clear()
+        self.addCleanup(storage.s3_client.cache_clear)
+        with patch("resources.storage.boto3.client") as client:
+            client.return_value.generate_presigned_url.return_value = "https://example.com/private-download"
+            response = self.upload(post=self.private)
+            self.assertEqual(response.status_code, 201, response.data)
+            self.assertEqual(self.client.get(response.data["download_url"]).status_code, 302)
+        self.assertEqual(client.call_args.kwargs["region_name"], "us-east-1")

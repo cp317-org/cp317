@@ -46,11 +46,17 @@ class ReleaseConfigurationTests(SimpleTestCase):
         self.assertIn("passed (offline)", output.getvalue())
         self.assertIn("AI is disabled", output.getvalue())
 
+    @override_settings(AWS_REGION="us-east-1")
+    def test_accepts_a_bucket_in_us_east_1(self):
+        output = StringIO()
+        call_command("check_release", stdout=output)
+        self.assertIn("passed (offline)", output.getvalue())
+
     def test_requires_complete_ai_configuration_when_requested(self):
         with self.assertRaisesMessage(CommandError, "Set BEDROCK_MODEL_ID"):
             call_command("check_release", require_ai=True)
 
-    @override_settings(BEDROCK_MODEL_ID="amazon.nova-lite-v1:0")
+    @override_settings(AWS_REGION="us-east-1", BEDROCK_MODEL_ID="amazon.nova-lite-v1:0")
     def test_ai_preflight_identifies_the_target_and_keeps_live_acceptance_separate(self):
         output = StringIO()
         call_command("check_release", require_ai=True, stdout=output)
@@ -71,7 +77,7 @@ class ReleaseConfigurationTests(SimpleTestCase):
             {"DEBUG": True}, {"SECRET_KEY": "private-short-secret"},
             {"ALLOWED_HOSTS": ["*"]}, {"CSRF_TRUSTED_ORIGINS": ["http://study.cp317.school"]},
             {"CSRF_TRUSTED_ORIGINS": ["https://private-username:private-password@study.cp317.school"]},
-            {"RESOURCE_STORAGE_BACKEND": "local"}, {"AWS_REGION": "us-east-1"},
+            {"RESOURCE_STORAGE_BACKEND": "local"}, {"AWS_REGION": "eu-west-1"},
             {"S3_BUCKET_NAME": ""}, {"S3_BUCKET_NAME": "127.0.0.1"},
         ]
         for values in invalid:

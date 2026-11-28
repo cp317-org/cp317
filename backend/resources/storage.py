@@ -16,6 +16,11 @@ class StorageUnavailable(APIException):
     default_detail = "File storage is temporarily unavailable. Please try again later."
 
 
+# AWS_REGION must be the bucket's own Region, because S3 rejects download links signed
+# for any other. The project template creates its bucket in us-east-2.
+BUCKET_REGIONS = frozenset({"us-east-1", "us-east-2"})
+
+
 @lru_cache(maxsize=1)
 def s3_client():
     return boto3.client("s3", region_name=settings.AWS_REGION, config=Config(
@@ -28,7 +33,7 @@ def backend():
     mode = settings.RESOURCE_STORAGE_BACKEND
     if mode == "local":
         return FileSystemStorage(location=settings.RESOURCE_STORAGE_ROOT)
-    if mode != "s3" or not settings.S3_BUCKET_NAME or settings.AWS_REGION != "us-east-2":
+    if mode != "s3" or not settings.S3_BUCKET_NAME or settings.AWS_REGION not in BUCKET_REGIONS:
         raise StorageUnavailable()
     return None
 
