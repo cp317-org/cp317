@@ -84,7 +84,8 @@ export async function runLocalPlanStudy(
   try {
     response = await fetch(url.href, {
       method: 'POST', mode: 'same-origin', credentials: 'same-origin', redirect: 'error',
-      referrerPolicy: 'no-referrer', cache: 'no-store', signal,
+      // Safari sends Origin: null on same-origin POSTs with a no-referrer policy.
+      referrerPolicy: 'same-origin', cache: 'no-store', signal,
       headers: {
         'Content-Type': 'application/json', 'X-CSRFToken': decodeURIComponent(csrf.slice(10)),
         'X-Studyspace-Plan': accessToken,
