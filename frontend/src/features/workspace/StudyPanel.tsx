@@ -50,7 +50,7 @@ function StudyTools({ client, note, ready, mode, onSaveQuiz, plan }: Props & { p
   const [quizError, setQuizError] = useState('')
   const active = useRef(true)
   const scope = useRef<AbortController | null>(null)
-  const canStudy = ready && !plan.connecting && !plan.expired
+  const canStudy = ready && !plan.connecting && !plan.pairing && !plan.expired
   useEffect(() => {
     active.current = true
     scope.current = new AbortController()

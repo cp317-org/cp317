@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Pair this Mac · Studyspace</title>
+  <link rel="stylesheet" href="/auth/openai/pair.css">
+  <script defer src="/auth/openai/pair.js"></script>
+</head>
+<body>
+  <main>
+    <div class="brand">Studyspace</div>
+    <h1>Pair this Mac</h1>
+    <p>Enter the code from your Studyspace tab. Then choose the ChatGPT account you want to use for your study requests.</p>
+    <form id="pair-form">
+      <label for="pair-code">Studyspace pairing code</label>
+      <input id="pair-code" type="text" required maxlength="9" placeholder="XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="status">
+      <button type="submit" disabled>Continue with ChatGPT</button>
+    </form>
+    <p id="status" role="status" aria-live="polite"></p>
+    <noscript>Enable JavaScript to pair this Mac.</noscript>
+  </main>
+</body>
+</html>

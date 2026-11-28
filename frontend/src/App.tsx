@@ -4,7 +4,7 @@ import { ApplicationShell } from './app/ApplicationShell'
 import type { Mode } from './shared/api/study-client'
 
 export default function App() {
-  const [mode, setMode] = useState<Mode>(import.meta.env.DEV && window.location.pathname !== '/keys' ? 'demo' : 'api')
+  const [mode, setMode] = useState<Mode>(import.meta.env.DEV && !['/keys', '/signup'].includes(window.location.pathname) ? 'demo' : 'api')
 
   if (mode === 'api') {
     return <ApiSession onDemo={import.meta.env.DEV ? () => setMode('demo') : undefined}>

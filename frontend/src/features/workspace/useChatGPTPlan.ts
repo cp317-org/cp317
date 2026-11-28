@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { connectChatGPT, hasChatGPTConnection } from '../../shared/api/chatgpt-auth'
-import type { PlanGrant } from '../../shared/api/chatgpt-auth'
+import { cancelLocalPairing, connectChatGPT, getChatGPTConnectionMode, prepareLocalPairing } from '../../shared/api/chatgpt-auth'
+import type { ConnectionMode, Pairing, PlanGrant } from '../../shared/api/chatgpt-auth'
 import { ChatGPTPlanAccessError, runPlanStudy } from '../../shared/api/chatgpt-plan'
 import { getSession, SESSION_CHANGED } from '../../shared/api/study-client'
 import type { ChatMessage, Note } from '../../shared/api/study-client'
 
 export function useChatGPTPlan(userId?: string) {
-  const [available, setAvailable] = useState(false)
+  const [mode, setMode] = useState<ConnectionMode>(null)
+  const [pairing, setPairing] = useState<Pairing | null>(null)
+  const showPopup = useRef<(() => void) | null>(null)
   const [selected, setSelected] = useState(false)
   const [grant, setGrant] = useState<PlanGrant | null>(null)
   const [connecting, setConnecting] = useState(false)
@@ -17,10 +19,12 @@ export function useChatGPTPlan(userId?: string) {
   useEffect(() => {
     if (!userId) return
     let active = true
-    void hasChatGPTConnection().then(enabled => { if (active) setAvailable(enabled) }).catch(() => {})
+    void getChatGPTConnectionMode().then(result => { if (active) setMode(result) }).catch(() => {})
     // A restored browser page must not reuse an old tab's grant or study history.
     function clear() {
       attempt.current?.abort()
+      setPairing(null)
+      showPopup.current = null
       setConnecting(false)
       setGrant(null)
       setSelected(false)
@@ -44,6 +48,15 @@ export function useChatGPTPlan(userId?: string) {
     return () => window.clearTimeout(timer)
   }, [grant])
 
+  useEffect(() => {
+    if (!pairing) return
+    const timer = window.setTimeout(() => {
+      cancel()
+      setError('Your Studyspace pairing code expired. Pair this Mac again for a new code.')
+    }, Math.max(0, pairing.expiresAt - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [pairing])
+
   async function verifyUser(signal: AbortSignal) {
     const user = await getSession(signal)
     signal.throwIfAborted()
@@ -56,14 +69,29 @@ export function useChatGPTPlan(userId?: string) {
   }
 
   async function connect() {
-    if (!available || !userId || attempt.current) return
+    if (!mode || !userId) return
+    if (attempt.current) {
+      try { showPopup.current?.() }
+      catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not open the pairing page.') }
+      return
+    }
     const controller = new AbortController()
     attempt.current = controller
     setConnecting(true)
     setError('')
     try {
-      const next = await connectChatGPT(controller.signal)
+      if (mode === 'local' && !pairing) {
+        const nextPairing = await prepareLocalPairing(controller.signal)
+        if (controller.signal.aborted) {
+          void cancelLocalPairing(nextPairing.state).catch(() => {})
+          return
+        }
+        setPairing(nextPairing)
+        return
+      }
+      const next = await connectChatGPT(controller.signal, pairing ?? undefined, show => { showPopup.current = show })
       await verifyUser(controller.signal)
+      setPairing(null)
       setGrant(next)
       setSelected(true)
       setRevision(value => value + 1)
@@ -71,13 +99,20 @@ export function useChatGPTPlan(userId?: string) {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Could not connect ChatGPT.')
     } finally {
       if (!controller.signal.aborted) setConnecting(false)
-      if (attempt.current === controller) attempt.current = null
+      if (attempt.current === controller) {
+        attempt.current = null
+        showPopup.current = null
+      }
     }
   }
 
   function cancel() {
+    // The server also expires the transaction when cancellation cannot be delivered.
+    if (pairing) void cancelLocalPairing(pairing.state).catch(() => {})
     attempt.current?.abort()
     attempt.current = null
+    showPopup.current = null
+    setPairing(null)
     setConnecting(false)
   }
 
@@ -102,6 +137,6 @@ export function useChatGPTPlan(userId?: string) {
     }
   }
 
-  return { available, selected, expired: selected && !grant, connecting, error, revision, connect, cancel, disconnect, verifyUser, run }
+  return { available: !!mode, localPairing: mode === 'local', pairing, selected, expired: selected && !grant, connecting, error, revision, connect, cancel, disconnect, verifyUser, run }
 }
 export type ChatGPTPlan = ReturnType<typeof useChatGPTPlan>

@@ -6,6 +6,7 @@
   const message = {
     type: 'studyspace:chatgpt-callback', state,
     code: params.get('code'), error: params.get('error'),
+    ...(params.has('client_id') ? { client_id: params.get('client_id') } : {}),
   }
   // Some identity pages isolate the popup from its opener. Both transports are same-origin.
   if (typeof BroadcastChannel === 'function') {
