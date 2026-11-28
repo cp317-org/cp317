@@ -12,14 +12,27 @@ rule identity_resources_only {
   Parameters.BackendResourcesPolicyArn.AllowedPattern == 'arn:aws:iam::[0-9]{12}:policy/cp317/[A-Za-z0-9+=,.@_-]+'
 }
 
-rule scoped_storage_role {
+rule scoped_backend_role {
   Resources.BackendStorageRole {
     Type == 'AWS::IAM::Role'
     Properties {
       RoleName !exists
       Path == '/cp317/'
       MaxSessionDuration == 3600
-      Policies !exists
+      Policies[0] {
+        PolicyName == 'InvokeRegionalNovaLite'
+        PolicyDocument.Statement[0] {
+          Effect == 'Allow'
+          Action == 'bedrock:InvokeModel'
+          Resource[0].'Fn::Sub' == 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/amazon.nova-lite-v1:0'
+          Resource[1].'Fn::Sub' == 'arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:project/default'
+          Resource[2] !exists
+          NotAction !exists
+          NotResource !exists
+        }
+        PolicyDocument.Statement[1] !exists
+      }
+      Policies[1] !exists
       ManagedPolicyArns[0].Ref == 'BackendResourcesPolicyArn'
       ManagedPolicyArns[1] !exists
       AssumeRolePolicyDocument.Statement[0] {

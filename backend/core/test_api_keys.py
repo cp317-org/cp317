@@ -1,8 +1,7 @@
 import base64
 import json
 import uuid
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.core.cache import cache
@@ -16,7 +15,7 @@ from .models import Note, Quiz, UserAPI
 TEST_KEK = base64.urlsafe_b64encode(bytes(range(32))).decode()
 
 
-@override_settings(LOCAL_KEK_B64=TEST_KEK, GEMINI_API_KEY="test-server-key", GEMINI_MODEL="test-model")
+@override_settings(LOCAL_KEK_B64=TEST_KEK)
 class APIKeyEndpointTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -124,89 +123,28 @@ class APIKeyEndpointTests(TestCase):
             self.assertEqual(self.client.get("/api/keys/").status_code, 200)
             self.assertEqual(self.client.delete(f"/api/keys/{record.pk}/").status_code, 204)
 
-    def test_chat_and_quiz_use_latest_owned_key_without_exposing_it_in_logs(self):
-        self.key("test-older-key")
-        newest = self.key("test-newest-key")
-        self.key("test-other-user-key", user=self.other)
+    @override_settings(GEMINI_API_KEY="", GEMINI_MODEL="", AWS_REGION="us-east-2",
+                       BEDROCK_MODEL_ID="amazon.nova-lite-v1:0", BEDROCK_TIMEOUT_SECONDS=10)
+    def test_bedrock_routes_ignore_missing_and_unreadable_personal_keys(self):
         draft = {"title": "Practice", "questions": [{
             "prompt": "Which?", "options": ["One", "Two"], "answer_index": 0, "explanation": "One.",
         } for _ in range(5)]}
-        for route, payload, text in (
-            ("chat", {"messages": [{"role": "user", "content": "Explain"}]}, "Explanation"),
-            ("quiz", {}, json.dumps(draft)),
-        ):
-            with self.subTest(route=route), patch("core.gemini.genai.Client") as factory, \
-                    self.assertLogs("core.gemini", level="INFO") as logged:
-                factory.return_value.aio.__aenter__.return_value.models.generate_content = AsyncMock(
-                    return_value=SimpleNamespace(text=text))
-                response = self.client.post(f"/api/notes/{self.note.pk}/{route}/", payload, format="json")
-                self.assertEqual(response.status_code, 200)
-                self.assertEqual(factory.call_args.kwargs["api_key"], "test-newest-key")
-            self.assertNotIn("test-newest-key", " ".join(logged.output))
-            self.assertNotIn("Private study material", " ".join(logged.output))
-        self.client.delete(f"/api/keys/{newest.pk}/")
-        with patch("core.gemini.explain_note", return_value={"role": "assistant", "content": "Explanation"}) as service:
-            self.client.post(f"/api/notes/{self.note.pk}/chat/", {"messages": [{"role": "user", "content": "Explain"}]}, format="json")
-            self.assertEqual(service.call_args.kwargs, {"api_key": "test-older-key"})
+        chat = {"stopReason": "end_turn", "output": {"message": {
+            "role": "assistant", "content": [{"text": "Explanation"}],
+        }}}
+        quiz = {"stopReason": "tool_use", "output": {"message": {
+            "role": "assistant", "content": [{"toolUse": {"name": "submit_quiz", "input": draft}}],
+        }}}
+        with patch("core.bedrock._client") as factory:
+            for stored in (False, True):
+                if stored:
+                    UserAPI.objects.create(user=self.user, ciphertext=b"unreadable")
+                for route, payload, reply in (("chat", {"messages": [{"role": "user", "content": "Explain"}]}, chat),
+                                              ("quiz", {}, quiz)):
+                    with self.subTest(route=route, stored=stored):
+                        factory.return_value.converse.return_value = reply
+                        response = self.client.post(f"/api/notes/{self.note.pk}/{route}/", payload, format="json")
+                        self.assertEqual(response.status_code, 200, response.data)
+            self.assertEqual(factory.return_value.converse.call_count, 4)
+        self.assertEqual(UserAPI.objects.filter(user=self.user).count(), 1)
         self.assert_existing_study_data_unchanged()
-
-    def test_users_without_keys_use_only_an_explicit_server_fallback(self):
-        self.key(user=self.other)
-        with patch("core.gemini.genai.Client") as factory:
-            factory.return_value.aio.__aenter__.return_value.models.generate_content = AsyncMock(
-                return_value=SimpleNamespace(text="Explanation"))
-            response = self.client.post(f"/api/notes/{self.note.pk}/chat/",
-                                        {"messages": [{"role": "user", "content": "Explain"}]}, format="json")
-            self.assertEqual(response.status_code, 200)
-            self.assertEqual(factory.call_args.kwargs["api_key"], "test-server-key")
-        with override_settings(GEMINI_API_KEY=""), patch("core.gemini.genai.Client") as factory:
-            response = self.client.post(f"/api/notes/{self.note.pk}/quiz/", {}, format="json")
-            self.assertEqual(response.status_code, 503)
-            factory.assert_not_called()
-        self.assert_existing_study_data_unchanged()
-
-    def test_personal_key_works_without_a_server_key(self):
-        self.key()
-        with override_settings(GEMINI_API_KEY=""), patch("core.gemini.genai.Client") as factory:
-            factory.return_value.aio.__aenter__.return_value.models.generate_content = AsyncMock(
-                return_value=SimpleNamespace(text="Explanation"))
-            response = self.client.post(f"/api/notes/{self.note.pk}/chat/",
-                                        {"messages": [{"role": "user", "content": "Explain"}]}, format="json")
-            self.assertEqual(response.status_code, 200)
-            self.assertEqual(factory.call_args.kwargs["api_key"], "test-personal-key")
-
-    def test_corrupt_saved_key_fails_closed_without_provider_fallback(self):
-        record = self.key()
-        valid_ciphertext = bytes(record.ciphertext)
-        variants = [(b"bad", TEST_KEK), (valid_ciphertext[:-1] + bytes([valid_ciphertext[-1] ^ 1]), TEST_KEK),
-                    (valid_ciphertext, ""), (valid_ciphertext, "private-bad-setting"),
-                    (valid_ciphertext, base64.urlsafe_b64encode(bytes(reversed(range(32)))).decode())]
-        for ciphertext, kek in variants:
-            UserAPI.objects.filter(pk=record.pk).update(ciphertext=ciphertext)
-            for route, payload in (("chat", {"messages": [{"role": "user", "content": "Explain"}]}), ("quiz", {})):
-                cache.clear()
-                _kek.cache_clear()
-                with self.subTest(route=route, blob_size=len(ciphertext)), override_settings(LOCAL_KEK_B64=kek), \
-                        patch("core.gemini.genai.Client") as factory, self.assertLogs("core.gemini", level="INFO") as logged:
-                    response = self.client.post(f"/api/notes/{self.note.pk}/{route}/", payload, format="json")
-                    self.assertEqual(response.status_code, 503)
-                    self.assertEqual(response.json(), {"detail": "API key storage is unavailable. Please try again later."})
-                    factory.assert_not_called()
-                self.assertIn("outcome=unavailable", logged.output[0])
-                self.assert_existing_study_data_unchanged()
-
-    def test_foreign_note_and_invalid_payload_are_rejected_before_decrypting_key(self):
-        self.key()
-        for note, payload, status in ((self.other_note, {}, 404), (self.note, [], 400)):
-            with self.subTest(status=status), patch("core.views.decrypt_api_key") as decrypt:
-                response = self.client.post(f"/api/notes/{note.pk}/quiz/", payload, format="json")
-                self.assertEqual(response.status_code, status)
-                decrypt.assert_not_called()
-
-    def test_invalid_legacy_key_text_cannot_reach_provider_or_server_fallback(self):
-        for value in ("🔑", "bad\nheader", "", "x" * 513):
-            self.key(value)
-            with self.subTest(length=len(value)), patch("core.gemini.genai.Client") as factory:
-                response = self.client.post(f"/api/notes/{self.note.pk}/quiz/", {}, format="json")
-                self.assertEqual(response.status_code, 503)
-                factory.assert_not_called()

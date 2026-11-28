@@ -61,11 +61,13 @@ if outcome != 'PASS':
     raise SystemExit('Backend identity security rules failed.')
 
 for mutation in ('public_trust', 'wrong_source_account', 'wide_source', 'wide_policy',
-                 'extra_policy', 'wide_resource', 'wrong_region', 'lost_certificate',
+                 'extra_policy', 'bedrock_action', 'bedrock_model', 'bedrock_project',
+                 'extra_bedrock_resource', 'wide_resource', 'wrong_region', 'lost_certificate',
                  'lost_attachment', 'lost_credential_policy', 'unrestricted_policy_parameter'):
     unsafe = copy.deepcopy(template)
     role = unsafe['Resources']['BackendStorageRole']['Properties']
     trust = role['AssumeRolePolicyDocument']['Statement'][0]
+    invocation = role['Policies'][0]['PolicyDocument']['Statement'][0]
     if mutation == 'public_trust':
         trust['Principal'] = '*'
     elif mutation == 'wrong_source_account':
@@ -75,8 +77,16 @@ for mutation in ('public_trust', 'wrong_source_account', 'wide_source', 'wide_po
     elif mutation == 'wide_policy':
         role['ManagedPolicyArns'][0] = 'arn:aws:iam::aws:policy/AdministratorAccess'
     elif mutation == 'extra_policy':
-        role['Policies'] = [{'PolicyName': 'BroadAccess', 'PolicyDocument': {
-            'Version': '2012-10-17', 'Statement': [{'Effect': 'Allow', 'Action': '*', 'Resource': '*'}]}}]
+        role['Policies'].append({'PolicyName': 'BroadAccess', 'PolicyDocument': {
+            'Version': '2012-10-17', 'Statement': [{'Effect': 'Allow', 'Action': '*', 'Resource': '*'}]}})
+    elif mutation == 'bedrock_action':
+        invocation['Action'] = 'bedrock:*'
+    elif mutation == 'bedrock_model':
+        invocation['Resource'][0]['Fn::Sub'] = 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/*'
+    elif mutation == 'bedrock_project':
+        invocation['Resource'][1]['Fn::Sub'] = 'arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:project/*'
+    elif mutation == 'extra_bedrock_resource':
+        invocation['Resource'].append('*')
     elif mutation == 'wide_resource':
         unsafe['Resources']['BackendCredentialPolicy']['Properties']['PolicyDocument']['Statement'][0]['Resource'] = '*'
     elif mutation == 'wrong_region':

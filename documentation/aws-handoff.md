@@ -1,8 +1,8 @@
 # AWS release handoff
 
-The release preserves the existing **Lightsail backend and PostgreSQL, Caddy HTTPS, and Amplify frontend**. Backend commit `f5d886cb55ccafcfe4eeda02246e283b47904a84` is deployed and healthy; matching Amplify frontend job `6` succeeded on November 13, 2026 at 10:49:29 p.m. Toronto. Production storage, certificate identity and managed application secrets are configured in `us-east-2`; hosted two-user HTTP, real storage and recovery checks have passed. Follow the [acceptance record](sprint-2-acceptance.md) for the remaining checks and earlier run history.
+Studyspace calls Amazon Bedrock from the Lightsail Django backend. Production Amplify job `6` published `f5d886c` on November 13, 2026. On November 27, the `production` hostname still served that build and the Lightsail frontend matched Amplify `develop` job `16` at `c063447`. Both Amplify branches proxy `/api/*` to the same Lightsail origin. Verify the running backend image and release pointer on the host before a rollout.
 
-The [backend workload identity](workload-identity.md) uses a host-held certificate to obtain temporary storage credentials. Actual credential issuance, permitted S3 operations and denied out-of-scope operations passed. Managed-secret delivery, matching-key database recovery and a controlled backend restart with the original session, records and file bytes preserved also passed. The live Chromium browser completed Markdown/PDF UI uploads, full-page refresh and matching-byte downloads, including persistence across logout/sign-in. Complete course/accessibility reconciliation and independent final review remain open; real Gemini acceptance is deferred until the teammate supplies a key. Follow the [deployment runbook](deployment.md) for later releases.
+The November 13 release passed certificate-based S3 access, private resource upload/download, two-user isolation, restart persistence and recovery checks. That run deferred Gemini testing. Record a new Bedrock summary and quiz through the signed-in site after the backend, frontend and role policy are deployed. [Historical acceptance](sprint-2-acceptance.md) · [Deployment procedure](deployment.md)
 
 ## Release components and commands
 
@@ -10,13 +10,13 @@ The [backend workload identity](workload-identity.md) uses a host-held certifica
 | --- | --- |
 | [`infra/study-resources.yaml`](../infra/study-resources.yaml) | Private, encrypted, versioned bucket; TLS policy; scoped backend managed policy. |
 | [`infra/study-resources.guard`](../infra/study-resources.guard) | Retained security checks for region, privacy, encryption, retention and permission scope. |
-| [`infra/backend-identity.yaml`](../infra/backend-identity.yaml) and [security rules](../infra/backend-identity.guard) | Certificate-based workload identity, exact production role alias and the existing scoped storage policy; no human identity or permanent access key. |
+| [`infra/backend-identity.yaml`](../infra/backend-identity.yaml) and [security rules](../infra/backend-identity.guard) | Certificate-based workload identity, exact production role alias, scoped storage access and regional Nova Lite invocation. |
 | [`scripts/check-infrastructure.sh`](../scripts/check-infrastructure.sh) | Offline schema/security validation and deliberate unsafe-mutation checks. |
 | [`infra/production.env.example`](../infra/production.env.example) | Required backend configuration names; contains no usable credentials. |
 | [`compose.secrets.yaml`](../compose.secrets.yaml) | Optional backend-only runtime key-file mount, selected by `CP317_KEK_FILE`. |
 | [`compose.aws.yaml`](../compose.aws.yaml) | Read-only workload identity mounts, selected by `CP317_AWS_IDENTITY_DIR`; configures renewable SDK process credentials. |
 | `bash scripts/production.sh restart-backend [--require-ai]` | Checks candidate configuration and stored-key compatibility before recreating only the backend. Requires the running database and the key/identity path flags shown below. |
-| `python manage.py check_release` | Offline production configuration check; always requires the application encryption key. `--require-ai` also requires a Gemini model. It cannot inspect user-key availability or establish credential validity. |
+| `python manage.py check_release` | Checks the application encryption key and production settings offline. With `--require-ai`, also checks the selected regional Bedrock model. Runtime permission and availability require a live request. |
 | `bash scripts/check-release.sh` | Local checks using disposable databases and services. |
 | `python3 scripts/package-release.py` | Packages clean committed source, frontend build and checksum manifest under `output/release`; does not deploy. |
 | [`scripts/smoke-deployment.py`](../scripts/smoke-deployment.py) | Explicit HTTP acceptance against a chosen hosted origin after release. |
@@ -38,7 +38,7 @@ Package only after committing the reviewed changes. Record the full commit and c
 
 1. **Project and selected Region.** Confirm **317 Education Platform** and `us-east-2` in **AWS Settings → View all projects → Overview → Additional Info → Region**. Use the existing `cp317` CLI profile. Live project checks confirmed the plan is paid and active. Recheck access and review current spend/limits in **AWS Settings → Billing** before future releases; earlier session-expiry results are historical. Do not create regional resources in another Region.
 2. **Service credential mechanism.** Use the [certificate workload identity](workload-identity.md). Live project checks permit IoT Core; IAM Roles Anywhere was denied by the managed service control policy. The storage template creates the scoped managed policy, and the identity template attaches it to a service role trusted only for the exact production alias and project. Actual issuance and scoped S3 access passed using the SDK's `custom-process` provider. SDK refresh is unit-tested; an hour-long live renewal observation has not been performed. Keep human access managed through the existing team process.
-3. **Release configuration.** Supply the private Django/database secrets, stable application encryption key, exact backend/Amplify HTTPS origins, CloudFront origin ranges, and stack bucket output. AI additionally needs a Gemini model and either the signed-in user's stored key or an explicitly configured server fallback. Confirm the current Amplify branch mapping; the display name alone is not its Git branch.
+3. **Release configuration.** Preserve the private Django/database settings, stable application encryption key, backend/Amplify HTTPS origins, CloudFront origin ranges and stack bucket output. Check the active database host and backups, direct Caddy frontend, workload identity mounts and built frontend assets against the running release. The `production` Amplify hostname maps to `codex/cp317-production`. Publish the compatible backend first. The Bedrock settings appear below.
 4. **Acceptance identities.** Prepare two distinct ordinary application accounts and a current-user-owned private smoke configuration file. These are application logins, not AWS credentials.
 
 ## Storage stack
@@ -87,9 +87,9 @@ The waiter above is for initial creation; use `stack-update-complete` for a late
 
 **Production secret management:** the `cp317/production/application` Secrets Manager JSON secret in `us-east-2` is the managed source of truth for `DJANGO_SECRET_KEY`, `POSTGRES_PASSWORD` and `LOCAL_KEK_B64`. Its initial creation preserved the existing Django/database values. The operator created a unique encryption key only after verifying that the live database had no personal-key table or encrypted user-key records. This is not permission to regenerate it on later releases.
 
-An authorized deployment operator retrieves the required secret and injects private server environment/runtime files without exposing values in logs. Retrieval was checked against the preserved Django/database values and delivered encryption key. The backend's workload role receives only storage permissions and cannot retrieve Secrets Manager values. The app reads the encryption key from `LOCAL_KEK_B64` or a runtime file selected by `LOCAL_KEK_B64_FILE`. A restored database containing a synthetic encrypted-key fixture passed `check_key_storage` using the matching key; scratch databases were removed and the synthetic key was removed from the live database. Local `.env` generation remains a development convenience. See [workload identity and secret delivery](workload-identity.md), [AWS Secrets Manager guidance](https://docs.aws.amazon.com/secretsmanager/latest/userguide/best-practices.html) and [OWASP secrets management](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html).
+An authorized deployment operator retrieves the required secret and injects private server environment/runtime files without exposing values in logs. Retrieval was checked against the preserved Django/database values and delivered encryption key. The candidate workload role permits scoped storage and Bedrock operations. Secret retrieval stays with the operator. The app reads the encryption key from `LOCAL_KEK_B64` or a runtime file selected by `LOCAL_KEK_B64_FILE`. A restored database containing a synthetic encrypted-key fixture passed `check_key_storage` using the matching key; scratch databases were removed and the synthetic key was removed from the live database. Local `.env` generation remains a development convenience. See [workload identity and secret delivery](workload-identity.md), [AWS Secrets Manager guidance](https://docs.aws.amazon.com/secretsmanager/latest/userguide/best-practices.html) and [OWASP secrets management](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html).
 
-Direct KMS wrapping and automated key rewrapping are not implemented. Moving an existing key into a managed store does not rotate it, and rotating its value requires rewrapping existing records. Review [Secrets Manager storage/API costs](https://aws.amazon.com/secrets-manager/pricing/) when planning retention. No usable Gemini provider key has been supplied for live AI acceptance; a server fallback, if deliberately enabled later, must also be managed privately. The integrated personal-key feature is preserved.
+Direct KMS wrapping and automated key rewrapping are not implemented. Moving an existing key into a managed store does not rotate it, and rotating its value requires rewrapping existing records. Review [Secrets Manager storage/API costs](https://aws.amazon.com/secrets-manager/pricing/) when planning retention. Keep the original encryption key for legacy encrypted records and database recovery. Studyspace signs Bedrock requests with the backend workload identity.
 
 Keep Secrets Manager as the source of truth when changing managed values, then inject their protected delivery copies. Use `sudoedit /etc/cp317/production.env` for other private server settings and retain root ownership and mode `0600`. Keep the file outside source control and release archives. Do not print it, shell-source it, or pass secret values as command arguments.
 
@@ -102,9 +102,8 @@ AWS_IOT_CREDENTIAL_ENDPOINT=PROJECT_CREDENTIAL_ENDPOINT_IN_US_EAST_2
 AWS_IOT_ROLE_ALIAS=cp317-production
 LOCAL_KEK_B64=REPLACE_WITH_PRIVATE_GENERATED_KEY
 LOCAL_KEK_B64_FILE=
-GEMINI_API_KEY=
-GEMINI_MODEL=
-GEMINI_TIMEOUT_SECONDS=120
+BEDROCK_MODEL_ID=amazon.nova-lite-v1:0
+BEDROCK_TIMEOUT_SECONDS=120
 ```
 
 `LOCAL_KEK_B64` is the application's key-encryption key: URL-safe base64 encoding of **32 cryptographically random bytes**. It protects the encrypted Gemini keys stored for users. Secrets Manager stores its production value; the application still performs its existing encryption rather than calling a direct KMS wrapping adapter. Generate it once per environment and preserve it across releases and restores. Never use a test fixture, shared example, or another environment's key in production.
@@ -171,7 +170,7 @@ No real key upload was run during this preparation. The helper does not create e
 
 ### AI configuration and release preflight
 
-AI requests prefer the signed-in user's stored Gemini key. `GEMINI_API_KEY` is an optional, explicit server fallback **only when that user has no stored key**. An unreadable or corrupt stored key returns a safe `503`; it does not silently switch to the fallback. `GEMINI_MODEL` is required for both paths. Neither the user's key nor the encryption key belongs in `VITE_*`, an Amplify frontend setting, source control, or a browser bundle.
+Django sends the authenticated student's saved note to Amazon Nova Lite through the Bedrock Runtime Converse API in `us-east-2`. Chat includes the submitted conversation. The SDK signs the request using the backend role behind the `cp317-production` IoT alias. Apply the reviewed `cp317-backend-identity-production` stack update with its existing parameters. Review the model-scoped `bedrock:InvokeModel` permission and its default Bedrock project resource in the template, and preserve the certificate, role trust and existing S3 access. Students sign in to Studyspace with their usual application accounts.
 
 The backend container reads its private application environment through Compose `env_file`. With `CP317_AWS_IDENTITY_DIR=/etc/cp317/aws`, `compose.aws.yaml` mounts only the workload certificate/key and SDK process configuration read-only. The SDK obtains and refreshes temporary credentials through the [workload identity](workload-identity.md); the overlay clears competing static credential variables. A host CLI login/profile is not copied into the container. Do not use team members' administrator credentials or manually copied expiring session keys as the runtime identity.
 
@@ -180,14 +179,14 @@ From the new reviewed release directory, run preflight before deployment:
 ```sh
 sudo env CP317_RELEASE=REVIEWED_SHORT_SHA CP317_ENV_FILE=/etc/cp317/production.env \
   CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws \
-  ./scripts/production.sh preflight
+  ./scripts/production.sh preflight --require-ai
 ```
 
-Omit `CP317_KEK_FILE` only when deliberately retaining environment-only key delivery. `deploy` repeats preflight before database changes. The offline check always requires a valid encryption key from the selected source, even if AI is not yet enabled. `preflight --require-ai` additionally requires `GEMINI_MODEL`; it cannot check whether a user has saved a usable Gemini key. It catches missing/placeholder configuration and selected-Region/storage mistakes, but does not query the database or prove cloud credentials, a bucket connection or a live provider call. Migration preconditions independently check existing usernames and report targets. Back up before migrations, preserve database/certificate volumes, and use the [release procedure](deployment.md#release-an-update). A frontend push can trigger Amplify automatically, so release a compatible backend first and verify exact frontend/backend commits.
+Omit `CP317_KEK_FILE` only when deliberately retaining environment-only key delivery. `deploy` repeats preflight before database changes. The offline check always requires a valid encryption key from the selected source, even if AI is not yet enabled. `preflight --require-ai` checks `BEDROCK_MODEL_ID` for Nova Lite in the selected Region. It catches missing/placeholder configuration and selected-Region/storage mistakes, but does not query the database or prove cloud credentials, a bucket connection or a live provider call. Migration preconditions independently check existing usernames and report targets. Back up before migrations, preserve database/certificate volumes, and use the [release procedure](deployment.md#release-an-update). A frontend push can trigger Amplify automatically, so release a compatible backend first and verify exact frontend/backend commits.
 
 **Existing-key compatibility gate:** after starting the database, `production.sh deploy` runs `python manage.py check_key_storage` with the candidate runtime configuration, before the backup/schema check, migrations or application service update. It reads every existing `UserAPI` record and verifies decryption with that key. A wrong key, corrupt envelope or database error stops deployment; an older schema without the key table is allowed. The command writes no records and prints no keys or decrypted values. Passing offline preflight alone is insufficient: a correctly formatted replacement key can still be incompatible with stored ciphertext. This gate does not rotate or rewrap keys.
 
-For later Gemini settings, certificate replacement or key-delivery changes, use the current release's guarded restart with the database already running. Ordinary temporary-credential renewal is handled by the SDK:
+For later Bedrock settings, certificate replacement or key-delivery changes, use the current release's guarded restart with the database already running. Ordinary temporary-credential renewal is handled by the SDK:
 
 ```sh
 cd /srv/cp317/current
@@ -203,7 +202,7 @@ The corrected `forums/0004_group_visibility_and_tags.py` migrates legacy groups 
 
 `forums/0007_merge_votes_and_resources.py` joins the teammate's voting migrations with the visibility/resource history. Keep both sets of original migrations and apply the normal migration graph; do not rename duplicate-numbered siblings or fake them. Existing votes, private groups and resources must survive the upgrade. Post/comment deletion now marks content removed, keeping its reports and file metadata for recovery; hosted checks must verify that removed posts and their downloads are inaccessible.
 
-The Gemini deadline defaults to 120 seconds. An explicit `GEMINI_TIMEOUT_SECONDS=60` in an existing environment still cuts requests off at one minute. A prior timeout reportedly cut off valid slow responses. Measure the chosen model and the full Amplify/Caddy path, including the proxy request budget, before tuning the deadline. Cancellation does not guarantee that the provider stops generation or charges. The application does not automatically retry AI calls. If ordinary requests routinely need longer than the hosted request budget, use a designed asynchronous job flow in a later increment instead of removing the bound or repeatedly increasing it. Keep Gemini settings private; `--require-ai` validates configuration only.
+`BEDROCK_TIMEOUT_SECONDS` sets the provider deadline. The default and maximum are 120 seconds. The backend allows two in-flight generations per process and sends one provider attempt per request. Check end-to-end timing through the chosen frontend and Caddy. A timed-out generation may still incur provider charges.
 
 ## Hosted smoke check
 
@@ -227,13 +226,13 @@ python3 scripts/smoke-deployment.py --env-file /private/path/cp317-smoke.env --c
 # After authorized deployment: writes labeled acceptance fixtures to the chosen app.
 python3 scripts/smoke-deployment.py --env-file /private/path/cp317-smoke.env
 
-# Optional, explicitly exercises billable real Gemini calls and saves a generated quiz.
+# Optional. Calls Amazon Bedrock and saves a generated quiz. Model usage is billable.
 python3 scripts/smoke-deployment.py --env-file /private/path/cp317-smoke.env --ai
 ```
 
 The default run checks sessions/CSRF, note and fixture-quiz persistence, groups/join/leave/privacy, replies, MD/PDF upload/download bytes, reports and moderation. It also creates one fake personal API key to check authenticated save, metadata-only listing, CSRF and ownership, then deletes only that fake key in cleanup before any optional AI calls. Cleanup is attempted even after a failed assertion; a failed deletion stops the run and may leave the fake record. Use dedicated acceptance accounts. Existing saved keys are untouched. The other timestamp/UUID-labelled `CP317 smoke` fixtures remain; the script does not delete existing user data or silently clean those fixtures. `--single-account` is explicitly partial, not equivalent evidence. Use isolated staging first; the current develop frontend shares production API/data. Local loopback HTTP requires the explicit development override and must not be enabled for hosted acceptance.
 
-Before `--ai`, configure the selected model and save a valid Gemini key for the first smoke user through the application's key-management flow, or deliberately enable the server fallback. The smoke configuration file never holds the Gemini key or `LOCAL_KEK_B64`. Offline checks do not prove that either AI credential path works; record which path was exercised during hosted acceptance.
+Before `--ai`, verify the running backend has the regional Nova Lite model and its renewable workload credentials. Use a dedicated test account and a non-sensitive note. Record the frontend URL, backend image tag, model, HTTP result and whether the returned material matches the note. The smoke config needs application logins only.
 
 Record timestamp, result, fixture label and both deployed commits. The HTTP script does not replace browser acceptance, accessibility review, restart persistence, backup recovery or human AI-quality review. Check those through the existing runbook. S3 tests in the ordinary unit suite use mocks; only an authorized real upload/download establishes the cloud connection.
 
@@ -241,7 +240,7 @@ Record timestamp, result, fixture label and both deployed commits. The HTTP scri
 
 Database dumps contain resource metadata, not S3 bytes. Test a database restore and object-version recovery together using approved fixtures. The backend cannot delete historical versions. Normal deletion on a versioned bucket adds a delete marker, so recovery requires an authorized operator; [S3 versioning behavior](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Versioning.html) explains the distinction.
 
-Once users save Gemini keys, the database contains their encrypted values. Restore testing must supply the matching, separately protected `LOCAL_KEK_B64` and confirm decryption using an approved fixture without exposing the plaintext. A successful database restore alone does not prove that stored provider keys remain usable.
+Databases carried forward from earlier releases may contain encrypted Gemini keys. Restore testing must supply the matching, separately protected `LOCAL_KEK_B64` and confirm decryption using an approved fixture without exposing the plaintext. A successful database restore alone does not prove that stored provider keys remain usable.
 
 Moderation hides a resource from new API access. A previously issued download URL can remain usable for up to five minutes, subject to credential expiry; soft removal does not purge its bytes. Failed upload cleanup is best-effort and can leave an orphan if storage cleanup also fails. PDF signature checks do not scan malware or establish full structural validity.
 
@@ -249,4 +248,4 @@ The template intentionally adds no access-log destination or monitoring service.
 
 Versioning retains full object copies, and retained buckets remain billable after stack deletion. Incomplete-upload cleanup reduces abandoned-part storage only; it is not a completed-object retention policy. Review [S3 pricing](https://aws.amazon.com/s3/pricing/) for storage, requests and transfer. Agree with the project owner whether successful resources should be kept after the course or removed under an explicit data-retention decision. Do not delete a stack or purge versions as routine deployment cleanup.
 
-Production storage, identity, managed-secret delivery, matching backend/frontend publication, hosted HTTP authorization/storage, browser Markdown/PDF upload-refresh-download, backend-restart persistence and database/key/object recovery checks have passed. Full accessibility/course reconciliation and independent final review remain open. Live Gemini is deferred pending the teammate's key. A compatible rollback exercise and real credential renewal across expiry are not demonstrated; do not infer them from restart, restore or unit tests. Record the shared-environment limitation rather than claiming isolated staging, and review branch controls separately. The [acceptance record](sprint-2-acceptance.md) retains the failed attempts, fixes, confirming runs and browser-specific limits.
+Production storage, identity, managed-secret delivery, matching backend/frontend publication, hosted HTTP authorization/storage, browser Markdown/PDF upload-refresh-download, backend-restart persistence and database/key/object recovery checks have passed. Full accessibility/course reconciliation and independent final review remain open. The November 13 record predates the Bedrock integration. Record its live acceptance separately. A compatible rollback exercise and real credential renewal across expiry are not demonstrated; do not infer them from restart, restore or unit tests. Record the shared-environment limitation rather than claiming isolated staging, and review branch controls separately. The [acceptance record](sprint-2-acceptance.md) retains the failed attempts, fixes, confirming runs and browser-specific limits.

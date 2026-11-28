@@ -1,4 +1,4 @@
-"""Validate release configuration without contacting AWS, Gemini, or PostgreSQL."""
+"""Validate release configuration without contacting AWS or PostgreSQL."""
 
 import ipaddress
 import os
@@ -35,7 +35,7 @@ class Command(BaseCommand):
     requires_system_checks = []
 
     def add_arguments(self, parser):
-        parser.add_argument("--require-ai", action="store_true", help="Require the Gemini model for AI acceptance.")
+        parser.add_argument("--require-ai", action="store_true", help="Require the regional Bedrock model for AI acceptance.")
 
     def handle(self, *args, **options):
         problems = []
@@ -101,14 +101,13 @@ class Command(BaseCommand):
                 validate_configuration()
             except CredentialProcessError:
                 problems.append("Configure a valid workload endpoint, role alias, certificate and private key using CP317_AWS_IDENTITY_DIR.")
-        configured = bool(settings.GEMINI_MODEL)
-        if (settings.GEMINI_API_KEY or options["require_ai"]) and not configured:
-            problems.append("Set GEMINI_MODEL before AI acceptance; users supply saved keys or GEMINI_API_KEY supplies the explicit server fallback.")
+        if options["require_ai"] and not settings.BEDROCK_MODEL_ID:
+            problems.append("Set BEDROCK_MODEL_ID to the regional Nova Lite model before AI acceptance.")
         if problems:
             raise CommandError("Release configuration is incomplete:\n- " + "\n- ".join(problems))
         self.stdout.write(self.style.SUCCESS("Release configuration checks passed (offline)."))
-        if not configured:
+        if not settings.BEDROCK_MODEL_ID:
             self.stdout.write("AI is disabled. Live AI acceptance remains pending.")
-        elif not settings.GEMINI_API_KEY:
-            self.stdout.write("AI requires a saved user key. Availability and provider access are not checked offline.")
-        self.stdout.write("Still required: live bucket access, Gemini/proxy timing, and hosted acceptance checks.")
+        else:
+            self.stdout.write(f"Bedrock model {settings.BEDROCK_MODEL_ID} selected in {settings.AWS_REGION}.")
+        self.stdout.write("Verify live bucket access, backend model invocation and hosted chat/quiz responses.")
