@@ -56,6 +56,49 @@ describe('using a personal ChatGPT plan', () => {
     await expect(runPlanStudy('test-plan', 'quiz', note, '')).rejects.toThrow(/complete answer/)
   })
 
+  it('reads a fragmented event stream with no Content-Type and terminal-only text', async () => {
+    const response = stream({ type: 'response.completed', response: {
+      status: 'completed', output: [{ type: 'message', role: 'assistant', content: [
+        { type: 'output_text', text: 'Clouds ☁' },
+      ] }],
+    } })
+    response.headers.delete('Content-Type')
+    provider(response)
+    await expect(runPlanStudy('test-plan', 'chat', note, 'Explain.')).resolves.toBe('Clouds ☁')
+  })
+
+  it('reads a completed JSON response and displays the assistant refusal', async () => {
+    provider(new Response(JSON.stringify({ object: 'response', status: 'completed', output: [
+      { type: 'message', role: 'user', content: [{ type: 'output_text', text: 'User input' }] },
+      { type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'refusal', refusal: 'Cannot answer.' }] },
+    ] }), { headers: { 'Content-Type': 'application/octet-stream' } }))
+    await expect(runPlanStudy('test-plan', 'summary', note, '')).resolves.toBe('Cannot answer.')
+  })
+
+  it('rejects unfinished or unrecognized JSON and preserves a plan error received with HTTP 200', async () => {
+    for (const [body, error] of [
+      [{ object: 'response', status: 'incomplete', output: [] }, /complete answer/],
+      [{ status: 'completed', output: [] }, /complete answer/],
+      [{ error: { code: 'subscription_sharing_usage_unavailable' } }, /Plan usage is unavailable/],
+    ] as const) {
+      provider(Response.json(body))
+      await expect(runPlanStudy('test-plan', 'summary', note, '')).rejects.toThrow(error)
+    }
+    provider(stream({ type: 'response.output_text.delta', delta: 'Partial' }, {
+      type: 'response.completed', response: { status: 'incomplete' },
+    }))
+    await expect(runPlanStudy('test-plan', 'summary', note, '')).rejects.toThrow(/complete answer/)
+  })
+
+  it('enforces wire and visible-answer limits even without streaming deltas', async () => {
+    provider(new Response(' '.repeat(4 * 1024 * 1024 + 1)))
+    await expect(runPlanStudy('test-plan', 'quiz', note, '')).rejects.toThrow(/too large/)
+    provider(Response.json({ object: 'response', status: 'completed', output: [
+      { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'x'.repeat(65537) }] },
+    ] }))
+    await expect(runPlanStudy('test-plan', 'quiz', note, '')).rejects.toThrow(/too long/)
+  })
+
   it('does not send the note when the user has no eligible models or a revoked connection', async () => {
     const fetch = vi.fn().mockResolvedValueOnce(Response.json({ models: [] }))
       .mockResolvedValueOnce(Response.json({}, { status: 401 }))
