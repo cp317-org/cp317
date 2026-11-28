@@ -1,0 +1,19 @@
+# Bedrock explicitly selects the certificate profile. S3 keeps its current credentials.
+services:
+  backend:
+    environment:
+      AWS_CREDENTIAL_MODE: bedrock-iot
+      AWS_CONFIG_FILE: /run/cp317-aws.config
+    volumes:
+      - type: bind
+        source: ./infra/aws.config
+        target: /run/cp317-aws.config
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${CP317_BEDROCK_IDENTITY_DIR:?Set the private workload certificate directory}
+        target: /run/cp317-aws
+        read_only: true
+        bind:
+          create_host_path: false

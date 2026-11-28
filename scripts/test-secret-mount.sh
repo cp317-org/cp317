@@ -12,7 +12,7 @@ docker image inspect "$CP317_TEST_IMAGE" >/dev/null
 test_dir=$(mktemp -d)
 project="cp317-secret-test-$(basename "$test_dir" | tr '[:upper:].' '[:lower:]-')"
 containers=("$project-fixtures" "$project-valid" "$project-permissions" "$project-conflict"
-    "$project-aws-valid" "$project-aws-permissions" "$project-aws-conflict" "$project-aws-missing")
+    "$project-bedrock-valid" "$project-aws-valid" "$project-aws-permissions" "$project-aws-conflict" "$project-aws-missing")
 compose_started=false
 cleanup() {
     local status=$?
@@ -177,6 +177,25 @@ settings.LOCAL_KEK_B64
 ' --user 0 -e LOCAL_KEK_B64_FILE=/tmp/cp317-unreadable-key
 assert_safe_failure conflict 'from django.conf import settings; settings.LOCAL_KEK_B64' \
     -e LOCAL_KEK_B64=conflicting-test-key
+
+# Run the deployed scoped overlay without a network and with disposable storage credentials.
+export CP317_BEDROCK_IDENTITY_DIR="$CP317_AWS_IDENTITY_DIR"
+"${compose[@]}" -f compose.bedrock.yaml run --rm --no-deps --pull never -T --name "$project-bedrock-valid" \
+    -e AWS_ACCESS_KEY_ID=fixture-storage-id -e AWS_SECRET_ACCESS_KEY=fixture-storage-secret backend -c '
+import os
+import boto3, django
+from django.core.management import call_command
+django.setup()
+from resources.storage import s3_client
+from config.aws_credentials import validate_configuration
+call_command("check_release")
+assert os.environ["AWS_CREDENTIAL_MODE"] == "bedrock-iot"
+assert not os.environ.get("AWS_PROFILE") and not os.environ.get("AWS_DEFAULT_PROFILE")
+assert s3_client()._request_signer._credentials.method == "env"
+profile = boto3.Session(profile_name="cp317-production")._session.get_scoped_config()
+assert "config/aws_credentials.py" in profile["credential_process"]
+validate_configuration()
+'
 
 # Botocore gives AWS_DEFAULT_PROFILE precedence; the overlay must replace it.
 printf '\nAWS_DEFAULT_PROFILE=shadow-profile\n' >> "$CP317_ENV_FILE"

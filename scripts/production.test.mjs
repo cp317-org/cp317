@@ -69,6 +69,7 @@ if (command.includes('pg_dump')) {
         CP317_RELEASE: 'test',
         CP317_KEK_FILE: '',
         CP317_AWS_IDENTITY_DIR: '',
+        CP317_BEDROCK_IDENTITY_DIR: '',
         CP317_BACKUP_DIR: backupDir,
         CP317_TEST_DOCKER_LOG: log,
         CP317_TEST_DUMP: dump,
@@ -201,6 +202,30 @@ test('all production commands retain the encryption and workload identity overla
       assert.doesNotMatch(calls + result.stdout + result.stderr, /private-fixture-key|private-workload-fixture/);
     });
   }
+});
+
+test('Bedrock-only deployment retains its overlay for preflight, recreation and scheduled backups', () => {
+  withFakeDocker(({ root, log, invoke }) => {
+    const identity = workloadIdentity(root);
+    const conflict = invoke(['restart-backend'], { CP317_AWS_IDENTITY_DIR: identity, CP317_BEDROCK_IDENTITY_DIR: identity });
+    assert.equal(conflict.status, 2);
+    assert.equal(readdirSync(root).includes('docker.log'), false);
+    for (const command of ['restart-backend', 'backup']) {
+      const result = invoke([command], { CP317_BEDROCK_IDENTITY_DIR: identity });
+      assert.equal(result.status, 0, result.stderr);
+    }
+    const calls = readFileSync(log, 'utf8').split('\n').filter(line => line.startsWith('compose '));
+    assert.ok(calls.some(call => call.includes('check_release')));
+    assert.ok(calls.some(call => call.includes('force-recreate')));
+    assert.ok(calls.some(call => call.includes('pg_dump')));
+    for (const call of calls) {
+      assert.match(call, /compose\.bedrock\.yaml/);
+      assert.doesNotMatch(call, /compose\.aws\.yaml/);
+    }
+    chmodSync(identity, 0o755);
+    const failed = invoke(['preflight'], { CP317_BEDROCK_IDENTITY_DIR: identity });
+    assert.notEqual(failed.status, 0);
+  });
 });
 
 test('unsafe workload directories and key files fail before Docker or database operations', () => {
@@ -396,6 +421,7 @@ esac
         CP317_TEST_DOCKER_LOG: log,
         CP317_KEK_FILE: '',
         CP317_AWS_IDENTITY_DIR: '',
+        CP317_BEDROCK_IDENTITY_DIR: '',
       },
     });
     assert.equal(result.error, undefined);

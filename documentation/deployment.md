@@ -75,7 +75,7 @@ Use [`infra/production.env.example`](../infra/production.env.example) as the lis
 
 Use `sudoedit /etc/cp317/production.env` on the server when changing secrets. Do not print the complete file, source it into shell command history, commit it, or copy local-development credentials into production. SSH access belongs to authorized team members; keep their private SSH keys on their own computers.
 
-The production commands below use the [runtime key-file setup](aws-handoff.md#production-key-delivery). Pass `CP317_KEK_FILE=/etc/cp317/secrets/local_kek` and `CP317_AWS_IDENTITY_DIR=/etc/cp317/aws` when recreating the backend to retain its key and workload identity mounts. Verify the running image and compose-file labels before using the active-release pointer. The installed wrapper does not remember this path. For a deliberately environment-only deployment, omit that variable (and the `compose.secrets.yaml` flag in raw diagnostic commands), retain the matching `LOCAL_KEK_B64` in the private environment file, and leave `LOCAL_KEK_B64_FILE` blank. Keep the exact existing key; changing its delivery method is not key rotation.
+The production commands below use the [runtime key-file setup](aws-handoff.md#production-key-delivery). Pass `CP317_KEK_FILE=/etc/cp317/secrets/local_kek` and `CP317_BEDROCK_IDENTITY_DIR=/etc/cp317/aws` when recreating the backend to retain its key and workload identity mounts. Verify the running image and compose-file labels before using the active-release pointer. The installed wrapper discovers the standard key path and reads the workload identity mode from the production environment file. For a deliberately environment-only encryption key, set `CP317_KEK_FILE=''` when using the installed wrapper, omit the `compose.secrets.yaml` flag in raw diagnostic commands, retain the matching `LOCAL_KEK_B64` in the private environment file, and leave `LOCAL_KEK_B64_FILE` blank. Keep the exact existing key; changing its delivery method is not key rotation.
 
 ## Release an update
 
@@ -104,7 +104,7 @@ GitHub CI validates the frontend, backend, and local Compose stack. It does not 
      sudo tar -xzf "/tmp/cp317-${release}.tar.gz" -C "/srv/cp317/releases/$release"
      cd "/srv/cp317/releases/$release"
      sudo env CP317_RELEASE="$release" CP317_ENV_FILE=/etc/cp317/production.env \
-       CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws ./scripts/production.sh deploy
+       CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_BEDROCK_IDENTITY_DIR=/etc/cp317/aws ./scripts/production.sh deploy
    )
    ```
 
@@ -121,7 +121,7 @@ GitHub CI validates the frontend, backend, and local Compose stack. It does not 
 The installed `/usr/local/bin/cp317` wrapper, tracked as [`infra/cp317`](../infra/cp317), resolves `/srv/cp317/current`, sets `CP317_RELEASE` to its directory name, and runs that release's script. For routine server commands:
 
 ```sh
-sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws cp317 status
+sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_BEDROCK_IDENTITY_DIR=/etc/cp317/aws cp317 status
 ```
 
 Use the release-directory command in step 3 for a **new** deployment; the wrapper still points to the previous release until step 4. For backend logs:
@@ -191,14 +191,14 @@ Real AI calls were disabled during API acceptance (`AI=0`); saved-quiz verificat
 On the server:
 
 ```sh
-sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws cp317 backup
+sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_BEDROCK_IDENTITY_DIR=/etc/cp317/aws cp317 backup
 ```
 
 The command prints only the resulting custom-format dump path. To verify a dump created by this deployment, copy that path into the following command:
 
 ```sh
 backup_file=/var/backups/cp317/COPY-THE-BACKUP-FILENAME.dump
-sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws cp317 restore-check "$backup_file"
+sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_BEDROCK_IDENTITY_DIR=/etc/cp317/aws cp317 restore-check "$backup_file"
 ```
 
 `restore-check` restores into a distinct `cp317_restorecheck_...` database, compares every public table's restored content and sequence values against the dump's own snapshot, then removes the scratch database. It never replaces the production database. The Sprint 2 implementation fingerprints row content independently of row order, so equal row counts cannot conceal changed values. Local tests cover added tables, multiline notes, concurrent source changes after backup, file permissions, failed restores, and scratch cleanup. The older live server count-only restore-check passed with `3` users, `1` note, and `1` quiz, and removed its scratch database.
@@ -234,11 +234,11 @@ Switch during a short API outage; Caddy keeps serving the frontend:
 
 ```sh
 sudo docker stop cp317-production-backend-1
-sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws cp317 backup
+sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_BEDROCK_IDENTITY_DIR=/etc/cp317/aws cp317 backup
 sudo cp -p /etc/cp317/production.env /etc/cp317/production.env.before-rds
 sudoedit /etc/cp317/production.env
 sudo cp317 import-backup /var/backups/cp317/COPY-THE-BACKUP-FILENAME.dump
-sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws cp317 restart-backend
+sudo env CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_BEDROCK_IDENTITY_DIR=/etc/cp317/aws cp317 restart-backend
 ```
 
 In the environment file, set `POSTGRES_HOST` to the RDS endpoint, `POSTGRES_PASSWORD` to the RDS master password and `PGSSLMODE=require`. `import-backup` refuses a non-empty database, restores in a single transaction and compares every public table and sequence with the dump. `restart-backend` then checks the configuration and decrypts every stored user key with the unchanged encryption key before it replaces the backend. Verify `/api/health/`, sign in and confirm existing notes before reopening to users.
@@ -253,7 +253,7 @@ Before deployment, record the previous release directory, image tag, and databas
 previous_release=REVIEWED_PREVIOUS_SHORT_SHA
 cd "/srv/cp317/releases/$previous_release"
 sudo env CP317_RELEASE="$previous_release" CP317_ENV_FILE=/etc/cp317/production.env \
-  CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws ./scripts/production.sh restart-backend
+  CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_BEDROCK_IDENTITY_DIR=/etc/cp317/aws ./scripts/production.sh restart-backend
 ```
 
 The database must already be running. This command checks configuration and stored-key decryption before recreation; it does not migrate or restore the database. If the previous release predates this command or cannot read the current key source/schema, stop for a reviewed recovery plan instead of bypassing the checks with raw Compose. Check health and sign-in before moving `/srv/cp317/current` back. Coordinate the frontend rollback to a compatible successful build or reviewed revert. The initial `678c1f1` → `d2f01a1` → `678c1f1` server switch was tested with persisted note/quiz verification; both releases used the same application code and compatible schema.
@@ -268,10 +268,14 @@ The backend uses the Bedrock Runtime `Converse` API with Amazon Nova Lite v1 in 
 AWS_REGION=us-east-2
 BEDROCK_MODEL_ID=amazon.nova-lite-v1:0
 BEDROCK_TIMEOUT_SECONDS=120
-AWS_CREDENTIAL_MODE=iot
+AWS_CREDENTIAL_MODE=bedrock-iot
 AWS_IOT_ROLE_ALIAS=cp317-production
 AWS_IOT_CREDENTIAL_ENDPOINT=<project IoT credential endpoint in us-east-2>
 ```
+
+On the current Lightsail host, S3 uses credentials already supplied by the backend environment. Keep its bucket, profile settings and credentials as configured. Pass `CP317_BEDROCK_IDENTITY_DIR=/etc/cp317/aws` on the candidate release command to add `compose.bedrock.yaml`. Bedrock alone selects the `cp317-production` SDK profile. Install the matching `infra/cp317` wrapper at cutover so subsequent restarts and cron backups select this overlay from the persisted `AWS_CREDENTIAL_MODE`. Verify an existing private resource download after recreation.
+
+Deployments using a single certificate identity for both S3 and Bedrock can retain `AWS_CREDENTIAL_MODE=iot` and `CP317_AWS_IDENTITY_DIR=/etc/cp317/aws`. Those deployments require file access to their actual storage bucket on the same role.
 
 Update the existing `cp317-backend-identity-production` stack with [the identity template](../infra/backend-identity.yaml), retaining its current storage policy and certificate signing request. Review the change set for an in-place update of the backend role. It permits `bedrock:InvokeModel` on the Ohio model and default Bedrock project. A model listed as active in the catalog can still reject an invocation. [Bedrock Converse permissions](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html)
 

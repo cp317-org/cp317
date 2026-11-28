@@ -118,7 +118,7 @@ After committing reviewed changes, run `npm run package:release`. The package co
 
 Production `deploy` also checks the candidate encryption key against every existing stored user-key record after the database starts, before backup, migrations or application updates. A wrong key, corrupt record or database error stops deployment without changing those records. Offline `preflight` remains a configuration check and cannot establish this database compatibility.
 
-For configuration changes on an existing release, use `scripts/production.sh restart-backend` with the same private environment and optional `CP317_KEK_FILE` path. It checks configuration and stored-key compatibility before recreating the backend; failed checks leave the current container running. Pass `CP317_AWS_IDENTITY_DIR=/etc/cp317/aws` for the credential overlay and add `--require-ai` when enabling Bedrock. Follow the runbook commands so the selected key-file mount is retained.
+For configuration changes on an existing release, use `scripts/production.sh restart-backend` with the same private environment and optional `CP317_KEK_FILE` path. It checks configuration and stored-key compatibility before recreating the backend; failed checks leave the current container running. Pass `CP317_BEDROCK_IDENTITY_DIR=/etc/cp317/aws` to select the certificate for Bedrock while preserving the host’s S3 credentials and add `--require-ai` when enabling Bedrock. Follow the runbook commands so the selected key-file mount is retained.
 
 ## Deployment boundary
 

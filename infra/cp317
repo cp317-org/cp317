@@ -5,7 +5,20 @@ export CP317_RELEASE=$(basename "$release")
 if [[ -z ${CP317_KEK_FILE+x} && -f /etc/cp317/secrets/local_kek ]]; then
     export CP317_KEK_FILE=/etc/cp317/secrets/local_kek
 fi
-if [[ -z ${CP317_AWS_IDENTITY_DIR+x} && -d /etc/cp317/aws ]]; then
-    export CP317_AWS_IDENTITY_DIR=/etc/cp317/aws
+if [[ -z ${CP317_BEDROCK_IDENTITY_DIR+x} && -z ${CP317_AWS_IDENTITY_DIR+x} && -d /etc/cp317/aws ]]; then
+    # Resolve the public mode with Compose's own dotenv parser, without rendering service secrets.
+    mode=$(env -u AWS_CREDENTIAL_MODE docker compose --env-file "${CP317_ENV_FILE:-/etc/cp317/production.env}" -p cp317-mode -f - config --format json <<'YAML' | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["selector"]["environment"]["MODE"])'
+services:
+  selector:
+    image: scratch
+    environment:
+      MODE: ${AWS_CREDENTIAL_MODE:-iot}
+YAML
+    )
+    case "$mode" in
+        bedrock-iot) export CP317_BEDROCK_IDENTITY_DIR=/etc/cp317/aws ;;
+        iot) export CP317_AWS_IDENTITY_DIR=/etc/cp317/aws ;;
+        *) printf 'Unrecognized AWS_CREDENTIAL_MODE in the production environment.\n' >&2; exit 2 ;;
+    esac
 fi
 exec "$release/scripts/production.sh" "$@"

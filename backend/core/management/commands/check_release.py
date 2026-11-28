@@ -81,8 +81,8 @@ class Command(BaseCommand):
                 or re.fullmatch(r"[0-9.]+", bucket) or placeholder(bucket)):
             problems.append("Set S3_BUCKET_NAME to the private study-resource bucket.")
         credential_mode = os.environ.get("AWS_CREDENTIAL_MODE", "")
-        if credential_mode and credential_mode != "iot":
-            problems.append("AWS_CREDENTIAL_MODE must be iot or unset for an independently managed credential source.")
+        if credential_mode not in ("", "iot", "bedrock-iot"):
+            problems.append("AWS_CREDENTIAL_MODE must be iot, bedrock-iot or unset for an independently managed credential source.")
         if credential_mode == "iot":
             conflicting = (
                 "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_SECURITY_TOKEN",
@@ -91,16 +91,18 @@ class Command(BaseCommand):
             )
             if (os.environ.get("AWS_PROFILE") != "cp317-production"
                     or os.environ.get("AWS_DEFAULT_PROFILE") != "cp317-production"
-                    or os.environ.get("AWS_CONFIG_FILE") != "/run/cp317-aws.config"
                     or os.environ.get("AWS_SHARED_CREDENTIALS_FILE") != "/dev/null"
                     or os.environ.get("AWS_EC2_METADATA_DISABLED") != "true"
-                    or not os.path.isfile("/run/cp317-aws.config")
                     or any(os.environ.get(name) for name in conflicting)):
                 problems.append("Use the backend workload identity overlay without conflicting AWS credentials.")
+        if credential_mode in ("iot", "bedrock-iot"):
+            if os.environ.get("AWS_CONFIG_FILE") != "/run/cp317-aws.config" or not os.path.isfile("/run/cp317-aws.config"):
+                problems.append("Use the backend workload identity overlay with its mounted SDK configuration.")
             try:
                 validate_configuration()
             except CredentialProcessError:
-                problems.append("Configure a valid workload endpoint, role alias, certificate and private key using CP317_AWS_IDENTITY_DIR.")
+                variable = "CP317_BEDROCK_IDENTITY_DIR" if credential_mode == "bedrock-iot" else "CP317_AWS_IDENTITY_DIR"
+                problems.append(f"Configure a valid workload endpoint, role alias, certificate and private key using {variable}.")
         if options["require_ai"] and not settings.BEDROCK_MODEL_ID:
             problems.append("Set BEDROCK_MODEL_ID to the regional Nova Lite model before AI acceptance.")
         if problems:

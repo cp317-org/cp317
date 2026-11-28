@@ -99,6 +99,23 @@ class ReleaseConfigurationTests(SimpleTestCase):
         validate.assert_called_once_with()
         self.assertIn("passed (offline)", output.getvalue())
 
+    def test_bedrock_only_profile_allows_existing_storage_credentials(self):
+        with patch.dict("os.environ", {"AWS_CREDENTIAL_MODE": "bedrock-iot",
+                                      "AWS_CONFIG_FILE": "/run/cp317-aws.config",
+                                      "AWS_ACCESS_KEY_ID": "fixture-s3-id",
+                                      "AWS_SECRET_ACCESS_KEY": "fixture-s3-secret"}), \
+                patch("core.management.commands.check_release.os.path.isfile", return_value=True), \
+                patch("core.management.commands.check_release.validate_configuration") as validate:
+            call_command("check_release", stdout=StringIO())
+        validate.assert_called_once_with()
+
+    def test_bedrock_only_profile_rejects_missing_mount(self):
+        with patch.dict("os.environ", {"AWS_CREDENTIAL_MODE": "bedrock-iot"}), \
+                patch("core.management.commands.check_release.os.path.isfile", return_value=False), \
+                patch("core.management.commands.check_release.validate_configuration", side_effect=CredentialProcessError()), \
+                self.assertRaisesMessage(CommandError, "CP317_BEDROCK_IDENTITY_DIR"):
+            call_command("check_release")
+
     def test_persistent_workload_mode_rejects_an_omitted_overlay(self):
         with patch.dict("os.environ", {"AWS_CREDENTIAL_MODE": "iot"}), \
                 patch("core.management.commands.check_release.os.path.isfile", return_value=False), \
