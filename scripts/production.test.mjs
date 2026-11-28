@@ -68,6 +68,8 @@ if (command.includes('pg_dump')) {
         CP317_ENV_FILE: envFile,
         CP317_RELEASE: 'test',
         CP317_KEK_FILE: '',
+        CP317_AWS_IDENTITY_DIR: '',
+        CP317_BEDROCK_IDENTITY_DIR: '',
         CP317_BACKUP_DIR: backupDir,
         CP317_TEST_DOCKER_LOG: log,
         CP317_TEST_DUMP: dump,
@@ -78,6 +80,15 @@ if (command.includes('pg_dump')) {
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+}
+
+function workloadIdentity(root) {
+  const identity = join(root, 'workload-identity');
+  mkdirSync(identity, { mode: 0o700 });
+  for (const name of ['certificate.pem', 'private-key.pem']) {
+    writeFileSync(join(identity, name), 'private-workload-fixture', { mode: 0o400 });
+  }
+  return identity;
 }
 
 test('backups become complete files with private permissions only after success', () => {
@@ -141,35 +152,124 @@ test('a key incompatible with stored records stops before migrations and release
   });
 });
 
-test('backend recreation checks configuration and stored keys using the same key delivery throughout', () => {
+test('backend recreation keeps both credential overlays throughout validation and restart', () => {
   for (const fileDelivery of [false, true]) {
+    for (const workloadDelivery of [false, true]) {
+      withFakeDocker(({ root, log, invoke }) => {
+        const key = join(root, 'key');
+        writeFileSync(key, 'private-fixture-key', { mode: 0o400 });
+        const identity = workloadIdentity(root);
+        const result = invoke(['restart-backend', '--require-ai'], {
+          CP317_KEK_FILE: fileDelivery ? key : '',
+          CP317_AWS_IDENTITY_DIR: workloadDelivery ? identity : '',
+        });
+        assert.equal(result.status, 0, result.stderr);
+        const calls = readFileSync(log, 'utf8').trim().split('\n');
+        assert.equal(calls.length, 4);
+        assert.match(calls[0], /build backend$/);
+        assert.match(calls[1], /run --rm --no-deps backend python manage.py check_release --require-ai$/);
+        assert.match(calls[2], /run --rm --no-deps backend python manage.py check_key_storage$/);
+        assert.match(calls[3], /up -d --no-deps --force-recreate --wait --wait-timeout 180 backend$/);
+        for (const call of calls) {
+          assert.equal(call.includes('compose.secrets.yaml'), fileDelivery);
+          assert.equal(call.includes('compose.aws.yaml'), workloadDelivery);
+        }
+        assert.doesNotMatch(calls.join('\n') + result.stdout + result.stderr, /private-fixture-key|private-workload-fixture|manage.py migrate|pg_dump|\bdown\b/);
+      });
+    }
+  }
+});
+
+test('all production commands retain the encryption and workload identity overlays', () => {
+  for (const command of ['preflight', 'deploy', 'backup', 'restore-check', 'status']) {
     withFakeDocker(({ root, log, invoke }) => {
       const key = join(root, 'key');
       writeFileSync(key, 'private-fixture-key', { mode: 0o400 });
-      const result = invoke(['restart-backend', '--require-ai'], {
-        CP317_KEK_FILE: fileDelivery ? key : '',
+      const backup = join(root, 'fixture.dump');
+      writeFileSync(backup, dump);
+      const result = invoke(command === 'restore-check' ? [command, backup] : [command], {
+        CP317_KEK_FILE: key,
+        CP317_AWS_IDENTITY_DIR: workloadIdentity(root),
       });
       assert.equal(result.status, 0, result.stderr);
-      const calls = readFileSync(log, 'utf8').trim().split('\n');
-      assert.equal(calls.length, 4);
-      assert.match(calls[0], /build backend$/);
-      assert.match(calls[1], /run --rm --no-deps backend python manage.py check_release --require-ai$/);
-      assert.match(calls[2], /run --rm --no-deps backend python manage.py check_key_storage$/);
-      assert.match(calls[3], /up -d --no-deps --force-recreate --wait --wait-timeout 180 backend$/);
-      for (const call of calls) {
-        assert.equal(call.includes('compose.secrets.yaml'), fileDelivery);
+      const calls = readFileSync(log, 'utf8');
+      // Fake Docker logs multiline shell arguments; each invocation starts here.
+      const invocations = calls.split('\n').filter(line => line.startsWith('compose '));
+      assert.ok(invocations.length > 0);
+      for (const call of invocations) {
+        assert.match(call, /-f .*compose\.secrets\.yaml -f .*compose\.aws\.yaml/);
       }
-      assert.doesNotMatch(calls.join('\n') + result.stdout + result.stderr, /private-fixture-key|manage.py migrate|pg_dump|\bdown\b/);
+      assert.doesNotMatch(calls + result.stdout + result.stderr, /private-fixture-key|private-workload-fixture/);
     });
   }
 });
 
-test('invalid restart configuration leaves the existing application running', () => {
-  withFakeDocker(({ log, invoke }) => {
-    const result = invoke(['restart-backend'], { CP317_TEST_FAIL_PREFLIGHT: '1' });
+test('Bedrock-only deployment retains its overlay for preflight, recreation and scheduled backups', () => {
+  withFakeDocker(({ root, log, invoke }) => {
+    const identity = workloadIdentity(root);
+    const conflict = invoke(['restart-backend'], { CP317_AWS_IDENTITY_DIR: identity, CP317_BEDROCK_IDENTITY_DIR: identity });
+    assert.equal(conflict.status, 2);
+    assert.equal(readdirSync(root).includes('docker.log'), false);
+    for (const command of ['restart-backend', 'backup']) {
+      const result = invoke([command], { CP317_BEDROCK_IDENTITY_DIR: identity });
+      assert.equal(result.status, 0, result.stderr);
+    }
+    const calls = readFileSync(log, 'utf8').split('\n').filter(line => line.startsWith('compose '));
+    assert.ok(calls.some(call => call.includes('check_release')));
+    assert.ok(calls.some(call => call.includes('force-recreate')));
+    assert.ok(calls.some(call => call.includes('pg_dump')));
+    for (const call of calls) {
+      assert.match(call, /compose\.bedrock\.yaml/);
+      assert.doesNotMatch(call, /compose\.aws\.yaml/);
+    }
+    chmodSync(identity, 0o755);
+    const failed = invoke(['preflight'], { CP317_BEDROCK_IDENTITY_DIR: identity });
+    assert.notEqual(failed.status, 0);
+  });
+});
+
+test('unsafe workload directories and key files fail before Docker or database operations', () => {
+  withFakeDocker(({ root, invoke }) => {
+    const identity = workloadIdentity(root);
+    const linkedIdentity = join(root, 'linked-identity');
+    symlinkSync(identity, linkedIdentity);
+    const invalidDirectories = ['relative-identity', join(root, 'missing'), join(identity, 'private-key.pem'), linkedIdentity];
+    for (const directory of invalidDirectories) {
+      const result = invoke(['deploy'], { CP317_AWS_IDENTITY_DIR: directory });
+      assert.notEqual(result.status, 0);
+    }
+    chmodSync(identity, 0o755);
+    assert.notEqual(invoke(['restart-backend'], { CP317_AWS_IDENTITY_DIR: identity }).status, 0);
+    chmodSync(identity, 0o700);
+    for (const name of ['certificate.pem', 'private-key.pem']) {
+      const file = join(identity, name);
+      chmodSync(file, 0o644);
+      const result = invoke(['deploy'], { CP317_AWS_IDENTITY_DIR: identity });
+      assert.notEqual(result.status, 0);
+      assert.doesNotMatch(result.stdout + result.stderr, /private-workload-fixture/);
+      chmodSync(file, 0o400);
+      rmSync(file);
+      assert.notEqual(invoke(['deploy'], { CP317_AWS_IDENTITY_DIR: identity }).status, 0);
+      symlinkSync(join(root, 'production.env'), file);
+      assert.notEqual(invoke(['deploy'], { CP317_AWS_IDENTITY_DIR: identity }).status, 0);
+      rmSync(file);
+      writeFileSync(file, 'private-workload-fixture', { mode: 0o400 });
+    }
+    assert.equal(readdirSync(root).includes('docker.log'), false);
+  });
+});
+
+test('a failed workload-profile preflight leaves the existing application running', () => {
+  withFakeDocker(({ root, log, invoke }) => {
+    const result = invoke(['restart-backend'], {
+      CP317_AWS_IDENTITY_DIR: workloadIdentity(root),
+      AWS_DEFAULT_PROFILE: 'shadow-profile',
+      CP317_TEST_FAIL_PREFLIGHT: '1',
+    });
     assert.equal(result.status, 23, result.stderr);
     const calls = readFileSync(log, 'utf8');
     assert.match(calls, /manage.py check_release/);
+    assert.match(calls, /compose\.aws\.yaml/);
     assert.doesNotMatch(calls, /check_key_storage|up -d|\bdown\b|\bstop\b/);
   });
 });
@@ -320,6 +420,8 @@ esac
         CP317_RELEASE: 'test',
         CP317_TEST_DOCKER_LOG: log,
         CP317_KEK_FILE: '',
+        CP317_AWS_IDENTITY_DIR: '',
+        CP317_BEDROCK_IDENTITY_DIR: '',
       },
     });
     assert.equal(result.error, undefined);

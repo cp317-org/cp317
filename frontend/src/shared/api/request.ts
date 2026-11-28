@@ -14,7 +14,7 @@ function firstError(value: unknown, depth = 0): string | undefined {
   }
 }
 
-export async function request(path: string, method = 'GET', body?: unknown): Promise<unknown> {
+export async function request(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<unknown> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (method !== 'GET') {
     const cookie = document.cookie.split('; ').find(value => value.startsWith('csrftoken='))
@@ -26,6 +26,7 @@ export async function request(path: string, method = 'GET', body?: unknown): Pro
   try {
     response = await fetch(`${apiBase}${path}`, {
       method, headers, credentials: 'include',
+      ...(signal ? { signal } : {}),
       ...(body === undefined ? {} : { body: multipart ? body : JSON.stringify(body) }),
     })
   } catch {

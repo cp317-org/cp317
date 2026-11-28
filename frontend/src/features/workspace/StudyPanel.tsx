@@ -2,10 +2,14 @@ import { Button } from '../../shared/components/Button'
 import { useEffect, useRef, useState } from 'react'
 import type { ChatMessage, Mode, Note, Quiz, QuizDraft, StudyClient } from '../../shared/api/study-client'
 import { Markdown } from '../../shared/components/Markdown'
+import { useChatGPTPlan } from './useChatGPTPlan'
+import type { ChatGPTPlan } from './useChatGPTPlan'
+import { ChatGPTPlanControl } from './ChatGPTPlanControl'
+import { planQuiz } from './planQuiz'
 import { QuizView } from './QuizView'
 import { Icon } from '../../shared/components/Icon'
 
-type Props = { client: StudyClient; note: Note | undefined; ready: boolean; mode: Mode; hidden: boolean; onSaveQuiz: (draft: QuizDraft) => Promise<Quiz> }
+type Props = { userId?: string; client: StudyClient; note: Note | undefined; ready: boolean; mode: Mode; hidden: boolean; onSaveQuiz: (draft: QuizDraft) => Promise<Quiz> }
 const messageOf = (error: unknown) => error instanceof Error ? error.message : 'Please try again.'
 const elapsedLabel = (ms: number) => {
   const seconds = Math.floor(ms / 1000)
@@ -14,7 +18,24 @@ const elapsedLabel = (ms: number) => {
   return minutes > 0 ? `${minutes}m ${String(rest).padStart(2, '0')}s` : `${seconds}s`
 }
 
-export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz }: Props) {
+export function StudyPanel(props: Props) {
+  // A Studyspace account change discards the grant, drafts and any pending requests.
+  return <AccountStudyPanel key={props.userId ?? props.mode} {...props} />
+}
+
+function AccountStudyPanel(props: Props) {
+  const { userId, mode, note, hidden } = props
+  const plan = useChatGPTPlan(mode === 'api' ? userId : undefined)
+  return <aside id="study-tools" className="study-panel" aria-label="Study tools" hidden={hidden}>
+    <header className="study-heading"><h2>Study tools</h2>
+      {!plan.selected && <p>{mode === 'demo' ? 'Ask about your note or test what you know.' : 'Chat and quizzes send your saved note to Amazon Bedrock.'}</p>}
+    </header>
+    <ChatGPTPlanControl plan={plan} />
+    <StudyTools key={JSON.stringify([note?.id, note?.updated_at, plan.revision])} {...props} plan={plan} />
+  </aside>
+}
+
+function StudyTools({ client, note, ready, mode, onSaveQuiz, plan }: Props & { plan: ChatGPTPlan }) {
   const [tab, setTab] = useState<'chat' | 'quiz'>('chat')
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [prompt, setPrompt] = useState('')
@@ -28,7 +49,13 @@ export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz }: Pr
   const [quizSaved, setQuizSaved] = useState(false)
   const [quizError, setQuizError] = useState('')
   const active = useRef(true)
-  useEffect(() => { active.current = true; return () => { active.current = false } }, [])
+  const scope = useRef<AbortController | null>(null)
+  const canStudy = ready && !plan.connecting && !plan.pairing && !plan.expired
+  useEffect(() => {
+    active.current = true
+    scope.current = new AbortController()
+    return () => { active.current = false; scope.current?.abort() }
+  }, [])
 
   // No request timeout: keep a visible elapsed counter so a slow reply is clearly still in progress.
   useEffect(() => {
@@ -39,25 +66,29 @@ export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz }: Pr
     return () => window.clearInterval(timer)
   }, [pendingPrompt])
 
-  async function send(text = prompt) {
-    if (!note || !ready || pendingPrompt || !text.trim()) return
+  async function send(text = prompt, kind: 'summary' | 'chat' = 'chat') {
+    if (!note || !canStudy || !scope.current || pendingPrompt || !text.trim()) return
     const next: ChatMessage[] = [...messages, { role: 'user', content: text.trim() }]
     setPrompt(text)
     setPendingPrompt(text.trim())
     setChatError('')
     try {
-      const reply = await client.chat(note, next)
+      const reply: ChatMessage = plan.selected
+        ? { role: 'assistant', content: await plan.run(kind, note, text.trim(), messages, scope.current.signal) }
+        : await client.chat(note, next)
       if (active.current) { setMessages([...next, reply]); setPrompt('') }
     } catch (error) { if (active.current) setChatError(messageOf(error)) }
     finally { if (active.current) setPendingPrompt('') }
   }
 
   async function generate() {
-    if (!note || !ready || quizBusy || quizSaving) return
+    if (!note || !canStudy || !scope.current || quizBusy || quizSaving) return
     setQuizBusy(true)
     setQuizError('')
     try {
-      const result = await client.generateQuiz(note)
+      const result = plan.selected
+        ? planQuiz(note.id, await plan.run('quiz', note, '', [], scope.current.signal))
+        : await client.generateQuiz(note)
       if (active.current) { setQuiz(result); setQuizVersion(version => version + 1); setQuizSaved(false) }
     } catch (error) { if (active.current) setQuizError(messageOf(error)) }
     finally { if (active.current) setQuizBusy(false) }
@@ -67,13 +98,17 @@ export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz }: Pr
     if (!quiz || quizSaving || quizSaved) return
     setQuizSaving(true)
     setQuizError('')
-    try { await onSaveQuiz(quiz); if (active.current) setQuizSaved(true) }
+    try {
+      if (plan.selected && scope.current) await plan.verifyUser(scope.current.signal)
+      await onSaveQuiz(quiz)
+      if (active.current) setQuizSaved(true)
+    }
     catch (error) { if (active.current) setQuizError(messageOf(error)) }
     finally { if (active.current) setQuizSaving(false) }
   }
 
-  return <aside id="study-tools" className="study-panel" aria-label="Study tools" hidden={hidden}>
-    <header className="study-heading"><h2>Study tools</h2><p>Ask about your note or test what you know.</p></header>
+  const usage = plan.selected && <p className="panel-hint">Using ChatGPT plan · <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage</a></p>
+  return <>
     <div className="study-tabs" aria-label="Study tool">
       <button aria-pressed={tab === 'chat'} onClick={() => setTab('chat')}>Ask AI</button>
       <button aria-pressed={tab === 'quiz'} onClick={() => setTab('quiz')}>Practice quiz</button>
@@ -86,19 +121,23 @@ export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz }: Pr
         {messages.length > 0 && <Button className="button quiet" disabled={Boolean(pendingPrompt)} onClick={() => { setMessages([]); setChatError(''); setPrompt('') }}>New conversation</Button>}
         <div className="chat-log" aria-live="polite" aria-busy={Boolean(pendingPrompt)}>
           {messages.length === 0 && !pendingPrompt && <div className="empty-state chat-empty"><h3>A second look.</h3><p>Find the gaps, unpack an idea, or work through an example.</p></div>}
-          {messages.map((message, index) => <div className={`chat-message ${message.role}`} key={index}><span className="message-label">{message.role === 'user' ? 'You' : mode === 'demo' ? 'Sample reply' : 'Study companion'}</span><div className="markdown-preview"><Markdown>{message.content}</Markdown></div></div>)}
-          {pendingPrompt && <><div className="chat-message user"><span className="message-label">You</span><p>{pendingPrompt}</p></div><p className="loading-state"><span role="status">Preparing a response…</span><span aria-hidden="true"> {elapsedLabel(elapsedMs)}</span></p></>}
+          {messages.map((message, index) => <div className={`chat-message ${message.role}`} key={index}><span className="message-label">{message.role === 'user' ? 'You' : mode === 'demo' ? 'Sample reply' : plan.selected ? 'ChatGPT' : 'Study companion'}</span><div className="markdown-preview"><Markdown>{message.content}</Markdown></div></div>)}
+          {pendingPrompt && <div className="chat-message user"><span className="message-label">You</span><p>{pendingPrompt}</p></div>}
         </div>
-        {messages.length === 0 && <div className="prompt-suggestions">{['Explain this note', 'Find knowledge gaps', 'Give me an example'].map(text => <button type="button" key={text} disabled={!ready || Boolean(pendingPrompt)} onClick={() => void send(text)}>{text}<Icon name="arrow" /></button>)}</div>}
+        <p aria-live="polite" aria-atomic="true" role={pendingPrompt ? 'status' : undefined} className={pendingPrompt ? 'loading-state' : 'sr-only'}>{pendingPrompt && <>Preparing a response…<span aria-hidden="true"> {elapsedLabel(elapsedMs)}</span></>}</p>
+        {messages.length === 0 && <div className="prompt-suggestions">{['Summarize this note', 'Explain this note', 'Find knowledge gaps', 'Give me an example'].map(text => <button type="button" key={text} disabled={!canStudy || Boolean(pendingPrompt)} onClick={() => void send(text, text === 'Summarize this note' ? 'summary' : 'chat')}>{text}<Icon name="arrow" /></button>)}</div>}
         {chatError && <div className="error" role="alert">{chatError} Your prompt is kept below; send it again to retry.</div>}
+        {usage}
         <form className="chat-form" onSubmit={event => { event.preventDefault(); void send() }}>
           <label className="sr-only" htmlFor="chat-prompt">Ask about this note</label>
-          <textarea id="chat-prompt" rows={3} maxLength={4000} value={prompt} disabled={!ready || Boolean(pendingPrompt)} placeholder="Ask about this note…" onChange={event => setPrompt(event.target.value)} />
-          <Button className="button primary" type="submit" disabled={!ready || !prompt.trim() || Boolean(pendingPrompt)}>{pendingPrompt ? 'Thinking…' : 'Send message'}<Icon name="up" /></Button>
+          <textarea id="chat-prompt" rows={3} maxLength={4000} value={prompt} disabled={!canStudy || Boolean(pendingPrompt)} placeholder="Ask about this note…" onChange={event => setPrompt(event.target.value)} />
+          <Button className="button primary" type="submit" disabled={!canStudy || !prompt.trim() || Boolean(pendingPrompt)}>{pendingPrompt ? 'Thinking…' : 'Send message'}<Icon name="up" /></Button>
         </form>
       </> : <>
         <div className="quiz-intro"><h3>Practice this note.</h3><p>Create a short multiple-choice quiz, then save it for another study session.</p></div>
-        <Button className="button primary" disabled={!ready || quizBusy || quizSaving} onClick={() => void generate()}>{quizBusy ? 'Generating quiz…' : quiz ? 'Generate another quiz' : 'Generate quiz'}</Button>
+        {usage}
+        <Button className="button primary" disabled={!canStudy || quizBusy || quizSaving} onClick={() => void generate()}>{quizBusy ? 'Generating quiz…' : quiz ? 'Generate another quiz' : 'Generate quiz'}</Button>
+        <p className="sr-only" aria-live="polite" aria-atomic="true" role={quizBusy || quizSaving ? 'status' : undefined}>{quizBusy ? 'Generating quiz…' : quizSaving ? 'Saving quiz…' : ''}</p>
         {quizError && <div className="error" role="alert">{quizError}</div>}
         {quiz && <><div className="generated-quiz-heading"><h3>{quiz.title}</h3><Button className="button secondary" disabled={quizBusy || quizSaving || quizSaved} onClick={() => void save()}>{quizSaving ? 'Saving…' : quizSaved ? 'Quiz saved' : 'Save quiz'}</Button></div>
           {quizSaved && <p className="notice" role="status">Saved. Find it under Saved quizzes in your library.</p>}
@@ -107,5 +146,5 @@ export function StudyPanel({ client, note, ready, mode, hidden, onSaveQuiz }: Pr
       </>}
       <p className="panel-hint ai-disclaimer">AI can make mistakes. Check answers against your course materials.</p>
     </div>
-  </aside>
+  </>
 }

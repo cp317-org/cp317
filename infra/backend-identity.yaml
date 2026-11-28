@@ -1,0 +1,148 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Certificate-based temporary credentials for the CP317 production backend in
+  us-east-2, scoped to study-resource storage and Amazon Nova Lite inference.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+
+Parameters:
+  BackendResourcesPolicyArn:
+    Type: String
+    AllowedPattern: 'arn:aws:iam::[0-9]{12}:policy/cp317/[A-Za-z0-9+=,.@_-]+'
+    Description: BackendResourcesPolicyArn output from the reviewed production storage stack.
+  CertificateSigningRequest:
+    Type: String
+    MinLength: 1
+    MaxLength: 4096
+    AllowedPattern: '-----BEGIN CERTIFICATE REQUEST-----[\s\S]+-----END CERTIFICATE REQUEST-----\s*'
+    Description: Public PEM CSR generated on the backend host; never supply its private key.
+
+Rules:
+  SelectedRegionOnly:
+    Assertions:
+      - Assert: !Equals [!Ref 'AWS::Region', us-east-2]
+        AssertDescription: This project permits regional resources only in us-east-2.
+
+Resources:
+  BackendStorageRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Let the backend use its certificate for study-resource storage and Nova Lite inference.
+        must:
+          - Trust only the credential provider for this project's exact production role alias.
+          - Keep storage access scoped to the reviewed policy and inference scoped to regional Nova Lite in the default Bedrock project.
+    Properties:
+      Description: CP317 production study-resource storage and regional Nova Lite inference.
+      Path: /cp317/
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: credentials.iot.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref 'AWS::AccountId'
+              ArnEquals:
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:rolealias/cp317-production'
+      ManagedPolicyArns:
+        - !Ref BackendResourcesPolicyArn
+      Policies:
+        - PolicyName: InvokeRegionalNovaLite
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/amazon.nova-lite-v1:0'
+                  - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:project/default'
+      Tags:
+        - Key: Project
+          Value: CP317
+        - Key: Environment
+          Value: production
+
+  BackendRoleAlias:
+    Type: AWS::IoT::RoleAlias
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Keep the backend credential URL stable while the underlying generated role can change.
+        must:
+          - Preserve the production alias because the runtime URL and exact role trust depend on it.
+          - Issue temporary credentials for the storage role only.
+    Properties:
+      RoleAlias: cp317-production
+      RoleArn: !GetAtt BackendStorageRole.Arn
+      CredentialDurationSeconds: 3600
+      Tags:
+        - Key: Project
+          Value: CP317
+        - Key: Environment
+          Value: production
+
+  BackendCertificate:
+    Type: AWS::IoT::Certificate
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Register the host's public CSR without transferring its private key into the stack.
+        must:
+          - Retain replaced certificates until the new runtime identity is verified.
+          - Revoke retired certificates explicitly after the replacement succeeds.
+    Properties:
+      CertificateSigningRequest: !Ref CertificateSigningRequest
+      CertificateMode: DEFAULT
+      Status: ACTIVE
+
+  BackendCredentialPolicy:
+    Type: AWS::IoT::Policy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Allow certificate holders to request only this backend's temporary storage credentials.
+        must:
+          - Permit no messaging, provisioning, or other role aliases.
+          - Retain the policy while retained certificate bindings exist; retire them explicitly.
+    Properties:
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: iot:AssumeRoleWithCertificate
+            Resource: !GetAtt BackendRoleAlias.RoleAliasArn
+
+  BackendCertificatePolicyAttachment:
+    Type: AWS::IoT::PolicyPrincipalAttachment
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Preserve the old certificate's access during a reviewed certificate replacement.
+        must:
+          - Bind only the stack's certificate and credential policy.
+          - Detach retained old bindings explicitly after verifying and retiring the old certificate.
+    Properties:
+      PolicyName: !Ref BackendCredentialPolicy
+      Principal: !GetAtt BackendCertificate.Arn
+
+Outputs:
+  BackendRoleArn:
+    Description: Backend role assumed by the certificate credential provider.
+    Value: !GetAtt BackendStorageRole.Arn
+  BackendRoleAlias:
+    Description: Role alias used by the backend credential URL.
+    Value: !Ref BackendRoleAlias
+  BackendCertificateId:
+    Description: Certificate ID used to retrieve its public PEM and manage later retirement.
+    Value: !Ref BackendCertificate
+  BackendCertificateArn:
+    Description: Certificate principal attached to the scoped credential policy.
+    Value: !GetAtt BackendCertificate.Arn

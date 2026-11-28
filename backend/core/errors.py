@@ -2,7 +2,7 @@ from django.http import JsonResponse
 from rest_framework.views import exception_handler
 from rest_framework.response import Response
 
-from .gemini import AIError
+from .bedrock import AIError
 from .auth_crypto import KeyStorageError
 
 

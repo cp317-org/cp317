@@ -1,8 +1,9 @@
 Django>=5.2.18,<5.3
 djangorestframework>=3.16,<4
 psycopg[binary]>=3.2,<4
-google-genai>=1,<2
 gunicorn>=26.2,<27
 whitenoise>=6.12,<7
 boto3>=1.40,<2
 cryptography>=50,<51
+PyJWT[crypto]>=2.12,<3
+urllib3>=2,<3

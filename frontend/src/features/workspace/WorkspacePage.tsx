@@ -7,7 +7,7 @@ import { NoteEditor } from './NoteEditor'
 import { StudyPanel } from './StudyPanel'
 import type { WorkspaceModel } from './useWorkspace'
 
-export function WorkspacePage({ model, mode, active }: { model: WorkspaceModel; mode: Mode; active: boolean }) {
+export function WorkspacePage({ model, mode, active, userId }: { userId?: string; model: WorkspaceModel; mode: Mode; active: boolean }) {
   const { view, savedNote, dirty, saving, client, saveQuiz, setView } = model
   const workspaceRef = useRef<HTMLDivElement>(null)
   const [libraryWidth, setLibraryWidth] = useState(248)
@@ -30,7 +30,7 @@ export function WorkspacePage({ model, mode, active }: { model: WorkspaceModel; 
     <div className="pane-resizer" role="separator" aria-label="Resize library pane" onPointerDown={event => resize('library', event)} />
     <NoteEditor model={model} active={active} />
     <div className="pane-resizer" role="separator" aria-label="Resize study tools pane" onPointerDown={event => resize('study', event)} />
-    <StudyPanel hidden={view !== 'notes'} key={`${savedNote?.id ?? 'new'}:${savedNote?.updated_at ?? ''}`} client={client} note={savedNote} ready={Boolean(savedNote) && !dirty && !saving} mode={mode} onSaveQuiz={saveQuiz} />
+    <StudyPanel hidden={view !== 'notes'} userId={userId} client={client} note={savedNote} ready={Boolean(savedNote) && !dirty && !saving} mode={mode} onSaveQuiz={saveQuiz} />
     {view === 'quizzes' && <aside className="study-panel" aria-label="Practice guide"><div className="study-heading"><h2>Review your understanding</h2><p>Answer every question, then check the explanations.</p></div><div className="study-content"><p className="panel-hint">This is practice. Your score is not saved.</p><Button className="button secondary" onClick={() => setView('notes')}>← Back to your notes</Button></div></aside>}
   </div>
 }

@@ -89,3 +89,50 @@ it('shows logout network failures while browsing discussions', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('Cannot connect')
   expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
 })
+
+it('reloads the authenticated workspace when another tab switches accounts', async () => {
+  let account = 'Alice'
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/auth/me/')) return json({ user: { id: account, username: account } })
+    if (url.endsWith('/health/')) return json({ status: 'ok', database: 'ok' })
+    if (url.endsWith('/notes/')) return json([{ id: account, title: account + ' note', content: 'Private', updated_at: '2026-11-27T09:00:00Z' }])
+    return json([])
+  }))
+  render(<App />)
+  fireEvent.change(screen.getByRole('combobox', { name: 'Data source' }), { target: { value: 'api' } })
+  await waitFor(() => expect(screen.getByLabelText('Note title')).toHaveValue('Alice note'))
+  fireEvent.change(screen.getByLabelText('Note title'), { target: { value: 'Alice draft' } })
+  const restored = new Event('pageshow')
+  Object.defineProperty(restored, 'persisted', { value: true })
+  fireEvent(window, restored)
+  await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === '/api/auth/me/')).toHaveLength(2))
+  expect(screen.getByLabelText('Note title')).toHaveValue('Alice draft')
+  account = 'Bob'
+  fireEvent(window, new StorageEvent('storage', { key: 'studyspace:session-changed', newValue: 'changed' }))
+  await waitFor(() => expect(screen.getByLabelText('Note title')).toHaveValue('Bob note'))
+  expect(screen.queryByDisplayValue('Alice note')).toBeNull()
+})
+
+it('opens account creation directly at /signup and clears the path after registration', async () => {
+  window.history.replaceState(null, '', '/signup')
+  try {
+    const fetch = vi.fn(async (url: string) => {
+      if (url.endsWith('/auth/me/')) return json({}, 403)
+      if (url.endsWith('/auth/register/')) return json({ user: { id: 'new', username: 'student' } })
+      if (url.endsWith('/health/')) return json({ status: 'ok', database: 'ok' })
+      return json([])
+    })
+    vi.stubGlobal('fetch', fetch)
+    render(<App />)
+    const button = await screen.findByRole('button', { name: 'Create account' })
+    expect(window.location.pathname).toBe('/signup')
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'student' } })
+    for (const label of ['Password', 'Confirm password']) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value: 'test-password' } })
+    }
+    fireEvent.click(button)
+    await screen.findByRole('button', { name: 'Sign out' })
+    expect(window.location.pathname).toBe('/')
+    expect(fetch.mock.calls.some(([path]) => path.endsWith('/auth/register/'))).toBe(true)
+  } finally { window.history.replaceState(null, '', '/') }
+})

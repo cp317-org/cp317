@@ -50,8 +50,7 @@ POSTGRES_PASSWORD=isolated-release-check-password
 POSTGRES_HOST=db
 POSTGRES_PORT=5432
 DJANGO_ALLOWED_HOSTS=testserver,localhost
-GEMINI_API_KEY=
-GEMINI_MODEL=
+BEDROCK_MODEL_ID=
 RESOURCE_STORAGE_BACKEND=local
 ENV
 docker network create "$tag" >/dev/null
