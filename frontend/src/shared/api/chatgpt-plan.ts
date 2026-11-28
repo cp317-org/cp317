@@ -26,50 +26,112 @@ function planError(status: number, code?: string): Error {
   return new Error('OpenAI could not complete this study request. Please try again.')
 }
 
-async function readStudyResponse(response: Response): Promise<string> {
-  if (!response.body || !response.headers.get('Content-Type')?.includes('text/event-stream')) {
-    throw new Error('OpenAI returned an unexpected response. Please try again.')
+const maxResponseBytes = 4 * 1024 * 1024
+const maxAnswerChars = 65536
+const incompleteAnswer = 'The study response ended before a complete answer arrived. Please try again.'
+const unreadableAnswer = 'OpenAI returned an unreadable study response. Please try again.'
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function providerCode(error: unknown) {
+  return isRecord(error) && typeof error.code === 'string' ? error.code : undefined
+}
+
+function parseStudyJson(data: string): Record<string, unknown> {
+  let value: unknown
+  try { value = JSON.parse(data) } catch { throw new Error(unreadableAnswer) }
+  if (!isRecord(value)) throw new Error(unreadableAnswer)
+  return value
+}
+
+function completedAnswer(response: Record<string, unknown>, deltas = '') {
+  if (response.error) throw planError(0, providerCode(response.error))
+  if (response.status !== undefined && response.status !== 'completed') throw new Error(incompleteAnswer)
+  const parts: string[] = []
+  for (const item of Array.isArray(response.output) ? response.output : []) {
+    if (!isRecord(item) || item.type !== 'message' || item.role !== 'assistant') continue
+    if (item.status !== undefined && item.status !== 'completed') throw new Error(incompleteAnswer)
+    if (!Array.isArray(item.content)) throw new Error(unreadableAnswer)
+    for (const part of item.content) {
+      if (!isRecord(part) || (part.type !== 'output_text' && part.type !== 'refusal')) continue
+      const piece = part.type === 'output_text' ? part.text : part.refusal
+      if (typeof piece !== 'string') throw new Error(unreadableAnswer)
+      parts.push(piece)
+    }
   }
+  const text = parts.join('\n').trim() || deltas.trim()
+  if (text.length > maxAnswerChars) throw new Error('The study response was too long. Try a shorter question.')
+  if (!text) throw new Error(incompleteAnswer)
+  return text
+}
+
+async function readStudyResponse(response: Response): Promise<string> {
+  if (!response.body) throw new Error(unreadableAnswer)
   let text = ''
   let completed = false
   const parser = createParser({
     maxBufferSize: 1024 * 1024,
-    onError(error) { throw error },
+    onError() { throw new Error(unreadableAnswer) },
     onEvent({ data }) {
-      if (data === '[DONE]') return
-      const event = JSON.parse(data)
+      if (completed || data === '[DONE]') return
+      const event = parseStudyJson(data)
       switch (event.type) {
         case 'response.output_text.delta':
         case 'response.refusal.delta':
           if (typeof event.delta !== 'string') throw new Error('Could not read the study response.')
           text += event.delta
-          if (text.length > 65536) throw new Error('The study response was too long. Try a shorter question.')
+          if (text.length > maxAnswerChars) throw new Error('The study response was too long. Try a shorter question.')
           break
         case 'response.completed':
+          if (event.response !== undefined && !isRecord(event.response)) throw new Error(unreadableAnswer)
+          text = completedAnswer(event.response ?? {}, text)
           completed = true
           break
         case 'response.incomplete':
           throw new Error('OpenAI stopped before the answer was complete. Please try again.')
         case 'response.failed':
         case 'error':
-          throw planError(0, event.response?.error?.code ?? event.error?.code ?? event.code)
+          throw planError(0, providerCode(isRecord(event.response) && event.response.error)
+            ?? providerCode(event.error) ?? providerCode(event))
       }
     },
   })
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
+  let bytes = 0
+  let format: 'json' | 'stream' | undefined
+  const jsonChunks: string[] = []
   try {
     while (!completed) {
       const { done, value } = await reader.read()
       if (done) break
-      parser.feed(decoder.decode(value, { stream: true }))
+      bytes += value.byteLength
+      if (bytes > maxResponseBytes) throw new Error('The study response was too large. Try a shorter question.')
+      let chunk = decoder.decode(value, { stream: true })
+      if (!format) {
+        // OpenAI may send an event stream without a Content-Type header.
+        chunk = chunk.trimStart()
+        if (!chunk) continue
+        format = chunk.startsWith('{') ? 'json' : 'stream'
+      }
+      if (format === 'json') jsonChunks.push(chunk)
+      else parser.feed(chunk)
+    }
+    if (format === 'json') {
+      jsonChunks.push(decoder.decode())
+      const result = parseStudyJson(jsonChunks.join(''))
+      if (result.error) throw planError(0, providerCode(result.error))
+      if (result.object !== 'response' || result.status !== 'completed') throw new Error(incompleteAnswer)
+      return completedAnswer(result)
     }
   } finally {
     await reader.cancel().catch(() => {})
     reader.releaseLock()
   }
-  if (!completed || !text.trim()) throw new Error('The study response ended before a complete answer arrived. Please try again.')
-  return text.trim()
+  if (!completed) throw new Error(incompleteAnswer)
+  return text
 }
 
 // Personal installations use the student's loopback runtime for the study request.
