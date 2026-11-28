@@ -1,8 +1,11 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
   Certificate-based temporary credentials for the CP317 production backend in
-  us-east-2. Attaches the existing scoped storage policy; creates no human
-  identity, access key, secret-read permission, hosting, or database resource.
+  us-east-2, scoped to study-resource storage and Amazon Nova Lite inference.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
 
 Parameters:
   BackendResourcesPolicyArn:
@@ -27,12 +30,12 @@ Resources:
     Type: AWS::IAM::Role
     Metadata:
       com.aws.cloudformation.Context:
-        why: Give the backend renewable storage credentials without a human identity or permanent access key.
+        why: Let the backend use its certificate for study-resource storage and Nova Lite inference.
         must:
           - Trust only the credential provider for this project's exact production role alias.
-          - Attach only the reviewed storage policy; secrets are injected by the deployment operator.
+          - Keep storage access scoped to the reviewed policy and inference scoped to regional Nova Lite in the default Bedrock project.
     Properties:
-      Description: CP317 production study-resource access through certificate authentication.
+      Description: CP317 production study-resource storage and regional Nova Lite inference.
       Path: /cp317/
       MaxSessionDuration: 3600
       AssumeRolePolicyDocument:
@@ -49,6 +52,16 @@ Resources:
                 aws:SourceArn: !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:rolealias/cp317-production'
       ManagedPolicyArns:
         - !Ref BackendResourcesPolicyArn
+      Policies:
+        - PolicyName: InvokeRegionalNovaLite
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/amazon.nova-lite-v1:0'
+                  - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:project/default'
       Tags:
         - Key: Project
           Value: CP317
@@ -122,7 +135,7 @@ Resources:
 
 Outputs:
   BackendRoleArn:
-    Description: Storage role assumed by the certificate credential provider.
+    Description: Backend role assumed by the certificate credential provider.
     Value: !GetAtt BackendStorageRole.Arn
   BackendRoleAlias:
     Description: Role alias used by the backend credential URL.

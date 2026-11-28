@@ -29,7 +29,7 @@ CONFLICTING_CREDENTIALS = (
     SECRET_KEY="private-release-value-with-at-least-fifty-distinctly-mixed-characters-782!",
     ALLOWED_HOSTS=["api.cp317.school"], CSRF_TRUSTED_ORIGINS=["https://study.cp317.school"],
     RESOURCE_STORAGE_BACKEND="s3", AWS_REGION="us-east-2", S3_BUCKET_NAME="cp317-study-resources",
-    GEMINI_API_KEY="", GEMINI_MODEL="",
+    BEDROCK_MODEL_ID="",
     LOCAL_KEK_B64=base64.urlsafe_b64encode(bytes(range(32))).decode(),
 )
 class ReleaseConfigurationTests(SimpleTestCase):
@@ -47,18 +47,15 @@ class ReleaseConfigurationTests(SimpleTestCase):
         self.assertIn("AI is disabled", output.getvalue())
 
     def test_requires_complete_ai_configuration_when_requested(self):
-        with self.assertRaisesMessage(CommandError, "Set GEMINI_MODEL"):
+        with self.assertRaisesMessage(CommandError, "Set BEDROCK_MODEL_ID"):
             call_command("check_release", require_ai=True)
-        with override_settings(GEMINI_API_KEY="private-provider-value", GEMINI_MODEL="configured-model"):
-            output = StringIO()
-            call_command("check_release", require_ai=True, stdout=output)
-            self.assertNotIn("private-provider-value", output.getvalue())
 
-    @override_settings(GEMINI_MODEL="configured-model")
-    def test_ai_can_use_personal_keys_without_a_shared_provider_key(self):
+    @override_settings(BEDROCK_MODEL_ID="amazon.nova-lite-v1:0")
+    def test_ai_preflight_identifies_the_target_and_keeps_live_acceptance_separate(self):
         output = StringIO()
         call_command("check_release", require_ai=True, stdout=output)
-        self.assertIn("requires a saved user key", output.getvalue())
+        self.assertIn("amazon.nova-lite-v1:0 selected in us-east-2", output.getvalue())
+        self.assertIn("Verify live bucket access, backend model invocation", output.getvalue())
 
     def test_rejects_missing_invalid_and_shared_encryption_keys_without_disclosing_them(self):
         for key in ("", "private-invalid-key", "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
@@ -75,7 +72,7 @@ class ReleaseConfigurationTests(SimpleTestCase):
             {"ALLOWED_HOSTS": ["*"]}, {"CSRF_TRUSTED_ORIGINS": ["http://study.cp317.school"]},
             {"CSRF_TRUSTED_ORIGINS": ["https://private-username:private-password@study.cp317.school"]},
             {"RESOURCE_STORAGE_BACKEND": "local"}, {"AWS_REGION": "us-east-1"},
-            {"S3_BUCKET_NAME": ""}, {"S3_BUCKET_NAME": "127.0.0.1"}, {"GEMINI_API_KEY": "key-without-model"},
+            {"S3_BUCKET_NAME": ""}, {"S3_BUCKET_NAME": "127.0.0.1"},
         ]
         for values in invalid:
             with self.subTest(values=values), override_settings(**values), self.assertRaises(CommandError) as error:

@@ -4,7 +4,6 @@ import { getSession } from './study-client'
 import { Button } from '../components/Button'
 
 type UserApiKeyRecord = { id: string; created_at: string }
-const keyHint = 'Use 1–512 printable ASCII characters, without spaces.'
 
 function keyRecord(value: unknown): UserApiKeyRecord {
   if (!value || typeof value !== 'object' || !('id' in value) || !('created_at' in value)
@@ -12,10 +11,6 @@ function keyRecord(value: unknown): UserApiKeyRecord {
     || !Number.isFinite(Date.parse(value.created_at))) throw new Error('Unexpected server response.')
   // Only metadata belongs in application state, even if a response adds fields.
   return { id: value.id, created_at: value.created_at }
-}
-
-export async function createUserApiKey(apiKey: string) {
-  return keyRecord(await request('/keys/', 'POST', { api_key: apiKey }))
 }
 
 export async function listUserApiKeys() {
@@ -28,9 +23,7 @@ export async function deleteUserApiKey(id: string): Promise<void> {
   if (await request(`/keys/${encodeURIComponent(id)}/`, 'DELETE') !== null) throw new Error('Unexpected server response.')
 }
 
-export function ApiKeysForum() {
-  const [value, setValue] = useState('')
-  const [reveal, setReveal] = useState(false)
+export function SavedKeysPage() {
   const [pending, setPending] = useState<string | null>(null)
   const inFlight = useRef(false)
   const [error, setError] = useState<string | null>(null)
@@ -44,14 +37,13 @@ export function ApiKeysForum() {
     if (reason instanceof ApiError && [401, 403].includes(reason.status)) {
       try {
         if (await getSession() === null) {
-          setExpired(true); setValue(''); setReveal(false); setKeys([])
+          setExpired(true); setKeys([])
           setError('Your session has ended. Sign out and sign in again to manage your API keys.')
           return
         }
       } catch { /* Preserve the original failure when session status is uncertain. */ }
     }
-    const message = reason instanceof Error ? reason.message : fallback
-    setError(value && message.includes(value) ? fallback : message)
+    setError(reason instanceof Error ? reason.message : fallback)
   }
 
   useEffect(() => {
@@ -70,25 +62,8 @@ export function ApiKeysForum() {
 
   const disabled = pending !== null || loadState !== 'ready' || expired
 
-  async function handleSubmit(event: { preventDefault(): void }) {
-    event.preventDefault()
-    if (disabled || inFlight.current) return
-    if (!/^[!-~]{1,512}$/.test(value)) { setError(keyHint); return }
-    inFlight.current = true
-    setPending('save'); setError(null); setNotice(null)
-    try {
-      const saved = await createUserApiKey(value)
-      setKeys(current => [saved, ...current.filter(key => key.id !== saved.id)])
-      setValue(''); setReveal(false); setNotice('Saved.')
-    } catch (reason) {
-      await showError(reason, 'Could not save the key.')
-    } finally {
-      inFlight.current = false; setPending(null)
-    }
-  }
-
   async function handleDelete(id: string) {
-    if (disabled || inFlight.current || !window.confirm('Delete this saved API key? AI will use the newest remaining key, or the platform key when available.')) return
+    if (disabled || inFlight.current || !window.confirm('Delete this saved Gemini key from Studyspace?')) return
     inFlight.current = true
     setPending(id); setError(null); setNotice(null)
     try {
@@ -104,31 +79,13 @@ export function ApiKeysForum() {
 
   return (
     <section className="api-keys-forum">
-      <div className="community-title"><div><h1>API keys</h1>
-        <p className="text-muted">Your newest saved key is used for AI. Saved keys are never shown again.</p>
-        <p className="text-muted">If no personal key is saved, AI uses the platform key when available.</p>
+      <div className="community-title"><div><h1>Saved Gemini keys</h1>
+        <p className="text-muted">Chat and quizzes use your workspace’s Amazon Bedrock connection. You can remove keys saved before the switch.</p>
       </div></div>
-      <form className="community-form comment-reply-form" onSubmit={event => void handleSubmit(event)} autoComplete="off">
-        <label htmlFor="api-key">API key
-          <input id="api-key" name="api_key" type={reveal ? 'text' : 'password'} value={value}
-            onChange={event => setValue(event.target.value)} autoComplete="off" autoCorrect="off"
-            autoCapitalize="off" spellCheck={false} disabled={disabled} maxLength={512} pattern="[!-~]+" aria-describedby="api-key-help" required />
-        </label>
-        <p id="api-key-help" className="text-muted">{keyHint}</p>
-        <div className="comment-reply-actions">
-          <Button type="button" className="button secondary" onClick={() => setReveal(current => !current)} disabled={disabled} aria-pressed={reveal}>
-            {reveal ? 'Hide' : 'Show'}
-          </Button>
-          <Button type="submit" className="button primary" disabled={disabled || !value.trim()}>
-            {pending === 'save' ? 'Saving…' : 'Save key'}
-          </Button>
-        </div>
-      </form>
       {error && <p role="alert" className="error">{error}</p>}
       {notice && <p role="status" className="notice">{notice}</p>}
       {loadState === 'loading' && <p role="status">Loading saved keys…</p>}
       {loadState === 'error' && !expired && <Button className="button secondary" onClick={() => setRevision(current => current + 1)}>Retry loading keys</Button>}
-      <h2>Saved keys</h2>
       <ul>
         {keys.map(key => (
           <li key={key.id} className="post-response">
@@ -138,7 +95,7 @@ export function ApiKeysForum() {
             </Button>
           </li>
         ))}
-        {loadState === 'ready' && !expired && keys.length === 0 && <li>No keys saved yet.</li>}
+        {loadState === 'ready' && !expired && keys.length === 0 && <li>No saved keys.</li>}
       </ul>
     </section>
   )

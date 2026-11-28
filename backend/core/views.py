@@ -6,8 +6,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import gemini
-from .auth_crypto import KeyStorageError, build_aad, decrypt_api_key
+from . import bedrock
 from .models import Note, Quiz, UserAPI
 from .serializers import (
     ChatMessageSerializer, ChatRequestSerializer, GenerateQuizRequestSerializer,
@@ -15,18 +14,6 @@ from .serializers import (
     SubmitQuizAttemptSerializer, UserAPISerializer,
 )
 from .throttles import AIBurstThrottle, AIHourlyThrottle, APIKeyCreateThrottle
-
-
-def _user_gemini_key(user) -> str | None:
-    """Fetch and decrypt the user's stored API key."""
-    record = user.api_keys.first()
-    if record is None:
-        return None
-    try:
-        return decrypt_api_key(record.ciphertext, build_aad(user.pk, record.id))
-    except KeyStorageError as exc:
-        # A stored key failure must never silently charge the server key instead.
-        raise gemini.AIError(str(exc), "unavailable") from exc
 
 
 @api_view(["GET"])
@@ -65,20 +52,18 @@ class NoteUpdateView(generics.UpdateAPIView):
 
 
 class NoteChatView(APIView):
-    """Authorize the saved note before sending validated study material to Gemini."""
+    """Authorize the saved note before sending validated study material to Bedrock."""
     throttle_classes = [AIBurstThrottle, AIHourlyThrottle]
 
     def post(self, request, pk):
         note = get_object_or_404(Note.objects.filter(owner=request.user), pk=pk)
         payload = ChatRequestSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
-        with gemini.operation("chat"):
-            api_key = _user_gemini_key(request.user)
-            key_options = {"api_key": api_key} if api_key is not None else {}
-            reply = gemini.explain_note(note.content, payload.validated_data["messages"], **key_options)
+        with bedrock.operation("chat"):
+            reply = bedrock.explain_note(note.content, payload.validated_data["messages"])
             output = ChatMessageSerializer(data=reply)
             if not output.is_valid() or output.validated_data["role"] != "assistant":
-                raise gemini.AIError()
+                raise bedrock.AIError()
         return Response(output.data)
 
 
@@ -90,14 +75,12 @@ class GenerateQuizView(APIView):
         note = get_object_or_404(Note.objects.filter(owner=request.user), pk=pk)
         payload = GenerateQuizRequestSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
-        with gemini.operation("quiz"):
-            api_key = _user_gemini_key(request.user)
-            key_options = {"api_key": api_key} if api_key is not None else {}
-            generated = gemini.generate_quiz(note.content, **key_options)
+        with bedrock.operation("quiz"):
+            generated = bedrock.generate_quiz(note.content)
             draft = QuizDraftSerializer(data={**generated, "note_id": str(note.pk)})
             # Invalid provider output is a gateway error, not a client validation error.
             if not draft.is_valid():
-                raise gemini.AIError()
+                raise bedrock.AIError()
         return Response(draft.data)
 
 

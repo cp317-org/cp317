@@ -1,6 +1,6 @@
 # Frontend and API contract — Sprints 1 and 2
 
-Updated November 13, 2026. The workspace retains UI-1, UI-7, UI-2, and UI-3 from [the Sprint 1 plan](sprint-1.md). Sprint 2 adds persisted discussions, community membership, role-based moderation, and Markdown/PDF sharing. The endpoints below are the implemented client/server contract. AI calls require backend-only Gemini configuration. This document does not mark workbook stories Done or establish cloud deployment; historical deployment evidence remains in the [production runbook](deployment.md#deployment-evidence).
+Updated November 27, 2026. The workspace retains UI-1, UI-7, UI-2, and UI-3 from [the Sprint 1 plan](sprint-1.md). Sprint 2 adds persisted discussions, community membership, role-based moderation, and Markdown/PDF sharing. The endpoints below are the implemented client/server contract. Authenticated chat and quiz generation use the backend’s Amazon Bedrock role and regional Nova Lite model. This document does not mark workbook stories Done or establish cloud deployment; historical deployment evidence remains in the [production runbook](deployment.md#deployment-evidence).
 
 ## Try the frontend
 
@@ -97,21 +97,19 @@ Uploads accept only `.md` and `.pdf`, up to 10 MiB per file and a 200-character 
 
 A failed upload preserves the selected file for retry. Successful uploads appear only after server confirmation. Downloads open separately so access/storage errors cannot replace the app and discard drafts. Shared file bytes are downloaded as attachments, not injected into the discussion page. File reports use the same moderation queue and permissions as posts/comments.
 
-## Personal API keys
+## Previously saved API keys
 
-Signed-in users can open **API keys** or `/keys`. The direct URL still passes through the normal session gate. All routes below are relative to `/api`, require authentication, and enforce CSRF on writes.
+The signed-in `/keys` page lists and removes keys saved for the earlier Gemini integration. The workspace sends chat and quiz requests through its shared Bedrock connection. Students can select **Summarize this note** on a saved note to request a summary.
+
+The following compatibility routes are relative to `/api`. They require an authenticated session and CSRF protection on writes.
 
 | Method | Path | Request | Response |
 | --- | --- | --- | --- |
 | GET | `/keys/` | — | The caller's records, newest first |
-| POST | `/keys/` | `{"api_key":"personal-provider-key"}` | Created metadata (201) |
-| DELETE | `/keys/:id/` | — | Empty response (204); foreign/missing IDs return 404 |
+| POST | `/keys/` | `{"api_key":"…"}` | Created metadata (201) for older clients |
+| DELETE | `/keys/:id/` | — | Empty response (204). Foreign or missing IDs return 404. |
 
-Metadata contains only `id` and `created_at`. Plaintext keys and ciphertext never appear in responses. Input is a nonblank string of up to 512 printable ASCII characters, without spaces; invalid input returns 400. Creation is throttled; key-storage configuration/corruption failures return a sanitized 503. Saving stores the key; it does not prove that Gemini accepts it.
-
-The newest saved personal key takes precedence. When none exists, an explicitly configured server key can provide AI access. A corrupt saved key fails safely instead of silently switching billing to the server key. `GEMINI_MODEL` is required in both modes. Deleting a key does not revoke it with Google, and deleting the newest key can expose the previous saved key as the active choice.
-
-The panel clears the input after a successful save and when leaving the panel/session. Keys are never written to browser storage. Loading and pending writes disable conflicting actions; deletion requires confirmation. A failed save retains the draft in the mounted form for correction. See [deployment key management](aws-handoff.md) for the stable encryption key and recovery requirements.
+Each record exposes only `id` and `created_at`. The current frontend offers listing and confirmed deletion. Deletion removes the stored copy from Studyspace. Revocation of the original credential is managed with its issuer. Preserve the matching application encryption key when restoring legacy records. [Recovery procedure](aws-handoff.md)
 
 ## Notes and quizzes
 
@@ -154,9 +152,9 @@ Notes require a nonblank title (maximum 200 characters) and nonblank Markdown co
 
 - Keep the authenticated DRF defaults. The frontend now restores sessions with GET `/auth/me/`, bootstraps GET `/auth/csrf/` before POST `/auth/login/` or `/auth/register/`, and ends sessions through POST `/auth/logout/`. Successful logout unmounts private note, quiz, and conversation state. If logout returns 401/403, the client checks `/auth/me/` and clears cached identity only when the session is confirmed ended; an active-session CSRF error or network failure remains visible in the application shell. The client sends `credentials: include` and `X-CSRFToken` from the readable `csrftoken` cookie on writes. In local integration testing a staff developer can establish a session and CSRF cookie through the proxied `/admin/` login. Do not disable CSRF/authentication to make the interface work.
 - Prefer a same-origin API. A separate backend origin needs explicit CORS credentials, trusted CSRF origins, suitable cookie settings, and a CSRF token/bootstrap arrangement; the frontend cannot read another origin's cookie. `API_PROXY_TARGET` configures local development only.
-- Filter note and quiz lists by the authenticated owner. Check ownership on every note, chat, generation, and quiz-save request; never trust the submitted `note_id` or quiz answer fields as authorization. Validate and bound AI inputs/outputs on the backend, keep provider keys server-side, and enforce provider timeouts/rate limits.
-- Return JSON errors with appropriate HTTP status codes: 400 validation, 401/403 authentication/access/CSRF, 404 missing resource, and 5xx service/provider failures. The frontend displays safe backend error details, preserves unsaved input, and validates response shapes. The browser shows elapsed time while waiting. The backend applies `GEMINI_TIMEOUT_SECONDS` to both the SDK and the whole provider call. The default and maximum are both 120 seconds. Each call gets one attempt. Verify server/proxy request budgets separately for deployment. A timeout does not prove a write was not committed; refresh the library before repeating a create if the result is uncertain.
-- Note/quiz persistence, migrations, ownership and fake-provider tests are implemented. The [production runbook](deployment.md#deployment-evidence) records deployed authentication, owned note/saved-quiz storage, restart persistence, and backup restoration. Current real-Gemini and deployment acceptance must be recorded separately from mocked tests and the earlier Sprint 1 evidence. Local demo storage is separate from cloud persistence.
+- Filter note and quiz lists by the authenticated owner. Check ownership on every note, chat, generation, and quiz-save request; never trust the submitted `note_id` or quiz answer fields as authorization. Validate and bound AI inputs/outputs on the backend, sign Bedrock requests with the backend workload identity, and enforce provider timeouts/rate limits.
+- Return JSON errors with appropriate HTTP status codes: 400 validation, 401/403 authentication/access/CSRF, 404 missing resource, and 5xx service/provider failures. The frontend displays safe backend error details, preserves unsaved input, and validates response shapes. The browser shows elapsed time while waiting. The backend bounds the wait for Bedrock with `BEDROCK_TIMEOUT_SECONDS`. The default and maximum are both 120 seconds. Each call gets one attempt. Verify server/proxy request budgets separately for deployment. A timeout does not prove a write was not committed; refresh the library before repeating a create if the result is uncertain.
+- Note/quiz persistence, migrations, ownership and fake-provider tests are implemented. The [production runbook](deployment.md#deployment-evidence) records deployed authentication, owned note/saved-quiz storage, restart persistence, and backup restoration. Record a live Bedrock summary and generated quiz through the signed-in site after deployment. Local demo storage is separate from cloud persistence.
 
 ## Handoff checks
 

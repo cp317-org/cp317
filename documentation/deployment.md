@@ -1,4 +1,4 @@
-# Production deployment and Gemini runbook
+# Production deployment and Bedrock runbook
 
 Sprint 2 runbook updated November 13, 2026. Backend `f5d886cb55ccafcfe4eeda02246e283b47904a84` is deployed and healthy; matching frontend Amplify job `6` succeeded at 10:49:29 p.m. Toronto. Hosted two-user HTTP checks, browser Markdown/PDF upload-refresh-download, real S3 access controls, backend-restart persistence and database/key/object recovery checks passed. Remaining acceptance evidence and deferred Gemini checks are listed in the [Sprint 2 acceptance record](sprint-2-acceptance.md). Historical core-app acceptance from November 1, 2026 remains below and is not evidence for this release.
 
@@ -79,7 +79,7 @@ This rewrite is configured for the Amplify app, so the `develop` frontend also u
 
 ## Server configuration
 
-Use [`infra/production.env.example`](../infra/production.env.example) as the list of required values, not as usable credentials. The server file needs a unique Django secret, unique database password, backend hostname, exact allowed hosts, the frontend's HTTPS CSRF origin, and current CloudFront origin ranges. Keep Gemini's two values empty until supplied. The Compose file selects `config.production` and private database host `db` automatically.
+Use [`infra/production.env.example`](../infra/production.env.example) as the list of required values, not as usable credentials. The server file needs a unique Django secret, unique database password, backend hostname, exact allowed hosts, the frontend's HTTPS CSRF origin, and current CloudFront origin ranges. Use the [Bedrock setup below](#enable-amazon-bedrock-for-note-chat-and-quizzes) for AI-enabled releases. The Compose file selects `config.production` and private database host `db` automatically.
 
 Preserve the existing Django/database secrets and use Secrets Manager as their source of truth. Retrieve managed values through the authorized deployment operator and inject their protected server copies; use `sudoedit /etc/cp317/production.env` for other private settings. Do not print the complete file, source it into shell command history, commit it, or copy local-development credentials into production. SSH access belongs to authorized team members; keep their private SSH keys on their own computers.
 
@@ -171,7 +171,7 @@ Record each result, its timestamp, and the frontend/backend commits:
 - Save and reopen a quiz using a valid fixture while Gemini remains deferred; do not describe this as live AI generation.
 - Repeat persistence checks after a backend restart or redeployment. Confirm API responses remain private and uncached.
 - Run the backup restore check, and demonstrate an application rollback with a compatible schema.
-- Complete real Gemini checks only after its key and model are configured.
+- Complete a real Bedrock chat and quiz check after the provider release and role are deployed.
 
 ### Sprint 2 deployment checkpoint
 
@@ -273,33 +273,23 @@ The database must already be running. This command checks configuration and stor
 
 Changing an image does not reverse a database migration. If compatibility is uncertain, stop and prepare a recovery plan using the backup and migration history; do not improvise a production restore or erase the volume. A restoration may discard writes made after its backup. Automatic rollback is not implemented.
 
-## Enable Gemini when the teammate supplies it
+## Enable Amazon Bedrock for note chat and quizzes
 
-Live AI acceptance is deferred until the teammate supplies a usable provider key; hosted core sign-in, notes and saved-quiz HTTP checks have passed separately. Configure the model and stable encryption key as described in the [AWS handoff](aws-handoff.md#private-backend-configuration-and-preflight). Students can save their personal provider key in the signed-in **API keys** page. To explicitly enable a shared server fallback for users with no saved key, configure:
+The backend uses `bedrock-runtime:Converse` with Amazon Nova Lite v1 in Ohio. The application signs requests with the existing certificate-based workload role. Set these values in the private backend environment:
 
 ```dotenv
-GEMINI_API_KEY=<private backend key>
-GEMINI_MODEL=<model ID available to that key>
+AWS_REGION=us-east-2
+BEDROCK_MODEL_ID=amazon.nova-lite-v1:0
+BEDROCK_TIMEOUT_SECONDS=120
 ```
 
-Choose a model available to the key in [Google's model list](https://ai.google.dev/gemini-api/docs/models) or AI Studio. A key alone is insufficient. Keep both settings server-side; never put the key in `VITE_*`, frontend source, Amplify build variables, commits, or issue comments. Follow [Google's API-key guidance](https://ai.google.dev/gemini-api/docs/api-key) and set provider quotas appropriate to the project.
+Update the existing `cp317-backend-identity-production` stack with [the identity template](../infra/backend-identity.yaml), retaining its current storage policy and certificate signing request. Review the change set for an in-place update of the backend role. It permits `bedrock:InvokeModel` on the Ohio model and default Bedrock project. A model listed as active in the catalog can still reject an invocation. [Bedrock Converse permissions](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html)
 
-For production, store any deliberately enabled server fallback in the managed application secret, inject it privately into `/etc/cp317/production.env`, configure the model, retain mode `0600`, and use the current release's guarded backend restart. Keep the database running and use the same stable key and workload identity sources:
+Before publishing the backend, check the active release directory, container image, database host, and Caddy frontend mount. The Lightsail hosting branch supports a direct frontend and external PostgreSQL. Preserve these settings and the backend's renewable credentials when applying the provider change. Run the candidate release's production preflight with `--require-ai` and its matching key/identity overlays. A configuration-only restart on an older Gemini image still runs the old code.
 
-```sh
-cd /srv/cp317/current
-release=$(basename "$(pwd -P)")
-sudo env CP317_RELEASE="$release" CP317_ENV_FILE=/etc/cp317/production.env \
-  CP317_KEK_FILE=/etc/cp317/secrets/local_kek CP317_AWS_IDENTITY_DIR=/etc/cp317/aws \
-  ./scripts/production.sh restart-backend --require-ai
-```
+For acceptance, sign in through the production frontend and summarize a short synthetic note. Check for HTTP 200 and an answer supported by the note. Ask a follow-up, generate a five-question quiz, then save and reopen it. Run through the same Lightsail host or Amplify URL the team uses. These steps exercise the backend identity and deployed model. The database health endpoint and offline preflight exercise separate dependencies.
 
-The command builds the candidate image, checks configuration (including the model), and verifies stored-key decryption before recreating only the backend with both Compose overlays. Failed checks leave the existing backend running. It does not prove provider access or automatically roll back a later startup failure. Use `restart-backend` without `--require-ai` for configuration changes when AI remains intentionally disabled. Do not use raw `docker compose up` for production backend recreation.
-
-No frontend rebuild is needed for these backend-only values. For local development, edit the ignored repository-root `.env` beside `compose.yaml`, stop the running development command with `Ctrl+C`, then restart `npm run dev` so the local Docker/project checks still run.
-
-Verify with a short, non-sensitive note: sign in, request an explanation and follow-up, generate a quiz, save it, then sign out/in and reopen the note and quiz. Check correctness manually and confirm second-user isolation. Measure actual response times through Amplify. The application bounds provider work with `GEMINI_TIMEOUT_SECONDS` (120 seconds by default, configurable to a shorter positive duration), disables automatic provider retries, and permits two concurrent AI operations per process. Gunicorn has four threads and a 180-second worker timeout. Measure the Amplify/proxy request limit separately; local tests do not establish it. Record real-provider evidence separately from mocked tests and from the core-app deployment.
-
+When Bedrock returns `ValidationException: Operation not allowed`, collect the AWS request ID, UTC timestamp, Region, model ID, and operation. If the project's verification window has passed, the project owner can request review through **AWS Settings → Support → Project support**. [AWS troubleshooting](https://repost.aws/knowledge-center/bedrock-invokemodel-api-error)
 
 ## Sprint 2 release gates
 
@@ -310,7 +300,7 @@ Review the local application and [code/test evidence](sprint-2-readiness.md) bef
 3. Set `RESOURCE_STORAGE_BACKEND=s3`, the stack's `S3_BUCKET_NAME`, `AWS_REGION=us-east-2` and the documented IoT credential settings in the private server environment. Retain `CP317_AWS_IDENTITY_DIR` on production commands. A missing bucket causes safe upload errors, not a silent fallback to ephemeral production disk. Test upload/download for both Markdown and PDF, outsider denial, and denied/missing-object responses against the actual bucket. Unit S3 tests use mocked SDK responses; stack creation does not replace live application checks.
 4. Back up the existing database before migrations. Migration `core/0002` fails explicitly if existing usernames collide case-insensitively; `forums/0005` fails if legacy reports have invalid targets. Review and resolve any conflicts with the team instead of discarding data. These migrations preserve valid existing content and group memberships.
 5. Deploy the reviewed backend and compatible frontend commits together using the release procedure above. Require CI, secure-cookie/CSRF checks through Amplify, two-user isolation, private-group/file checks, moderator removal, and persistence after restart. Capture commit IDs and timestamped evidence. Production middleware tests use synthetic forwarded HTTPS and do not replace real browser/TLS acceptance.
-6. Configure Gemini privately and verify a real explanation, failed request, generated quiz, save/reopen, response times, and content quality. Automated timeout/output tests are deterministic simulations; they do not prove provider availability or quality.
+6. Enable the regional Bedrock model and verify a real explanation, failed request, generated quiz, save/reopen, response times, and content quality. Automated timeout/output tests are deterministic simulations; they do not prove provider availability or quality.
 7. Verify a database restore and object recovery together. Database dumps contain file metadata, not S3 bytes. A previously issued [signed download](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html) remains usable for up to five minutes even after membership/removal changes. Moderate by hiding the metadata immediately; retain bytes for a deliberate recovery/retention policy. There is no automated object purge or malware scanner in this increment.
 
 Local preflight commands (no cloud changes):

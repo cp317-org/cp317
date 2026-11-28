@@ -7,7 +7,7 @@ import type { Section } from '../shared/components/Navigation'
 import { HealthStatus } from './HealthStatus'
 import { WorkspacePage, useWorkspace } from '../features/workspace'
 import { CollaborationRoutes } from './CollaborationRoutes'
-import { ApiKeysForum } from '../shared/api/apiKeys'
+import { SavedKeysPage } from '../shared/api/apiKeys'
 
 function currentSection(mode: Mode): Section {
   if (window.location.pathname === '/keys' && mode === 'api') return 'keys'
@@ -55,7 +55,6 @@ export function ApplicationShell({ mode, onModeChange, username, onSignOut }: { 
     window.history.pushState({ ...window.history.state, studyMode: mode, workspaceView: workspace.view }, '', url)
     setSection(next)
   }
-  // Study/collaboration drafts survive navigation; the key form unmounts to clear secrets.
   const workspace = useWorkspace(mode, onSignOut)
   const { saving, logout, logoutError, canLeave } = workspace
   return (
@@ -63,7 +62,7 @@ export function ApplicationShell({ mode, onModeChange, username, onSignOut }: { 
       <a className="skip-link" href="#main">Skip to main content</a>
       <header className="app-header">
         <Brand />
-        <Navigation section={section} onNavigate={navigate} showKeys={mode === 'api' && !!username} />
+        <Navigation section={section} onNavigate={navigate} />
         <div className="header-actions">
           {mode === 'api' && <HealthStatus />}
           {onSignOut && <><span className="text-muted">{username}</span><Button className="button quiet" disabled={saving} onClick={() => void logout()}>Sign out</Button></>}
@@ -94,7 +93,7 @@ export function ApplicationShell({ mode, onModeChange, username, onSignOut }: { 
         : collaborationActive && <main id="main" tabIndex={-1} className="community-hub"><h1>Sign in to access shared discussions</h1><p className="text-muted">Forum posts and responses are shared through the account workspace.</p><Button className="button primary" onClick={() => {
           if (canLeave()) onModeChange('api')
         }}>Switch to account workspace</Button></main>}</div>
-      {section === 'keys' && mode === 'api' && username && <main id="main" tabIndex={-1} className="community-hub"><ApiKeysForum /></main>}
+      {section === 'keys' && mode === 'api' && username && <main id="main" tabIndex={-1} className="community-hub"><SavedKeysPage /></main>}
       <WorkspacePage model={workspace} mode={mode} active={section === 'workspace'} onAccountVideos={() => {
         if (canLeave()) { workspace.openVideo(null); onModeChange('api') }
       }} />
