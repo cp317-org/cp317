@@ -1,11 +1,16 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { getSession, register, signIn, signOut } from '../shared/api/study-client'
+import { getSession, register, SESSION_CHANGED, signIn, signOut } from '../shared/api/study-client'
 import type { SessionUser } from '../shared/api/study-client'
 import { Brand } from '../shared/components/Brand'
 
 type Props = { onDemo?: () => void; children: (user: SessionUser, logout: () => Promise<void>) => ReactNode }
 type Mode = 'signin' | 'signup'
+
+function notifyOtherTabs() {
+  // This marker contains no account or authorization data.
+  try { localStorage.setItem(SESSION_CHANGED, crypto.randomUUID()) } catch { /* Storage is optional. */ }
+}
 
 /** Session state stays outside the workspace so signing out clears private UI state. */
 export function ApiSession({ onDemo, children }: Props) {
@@ -24,15 +29,34 @@ export function ApiSession({ onDemo, children }: Props) {
     setChecking(true)
     setError('')
     void getSession().then(value => { if (active) setUser(value) })
-      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : 'Cannot restore your session.') })
+      .catch(reason => {
+        if (active) { setUser(null); setError(reason instanceof Error ? reason.message : 'Cannot restore your session.') }
+      })
       .finally(() => { if (active) setChecking(false) })
     return () => { active = false }
   }, [attempt])
 
+  useEffect(() => {
+    function recheck() { setUser(null); setChecking(true); setAttempt(value => value + 1) }
+    function onStorage(event: StorageEvent) { if (event.key === SESSION_CHANGED) recheck() }
+    function onPageShow(event: PageTransitionEvent) {
+      // Preserve the editor draft when the browser restores the same user's tab.
+      if (event.persisted) setAttempt(value => value + 1)
+    }
+    window.addEventListener('storage', onStorage)
+    window.addEventListener('pageshow', onPageShow)
+    window.addEventListener(SESSION_CHANGED, recheck)
+    return () => {
+      window.removeEventListener('storage', onStorage)
+      window.removeEventListener('pageshow', onPageShow)
+      window.removeEventListener(SESSION_CHANGED, recheck)
+    }
+  }, [])
+
   async function login() {
     setBusy(true)
     setError('')
-    try { setUser(await signIn(username, password)); setPassword('') }
+    try { setUser(await signIn(username, password)); notifyOtherTabs(); setPassword('') }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Cannot sign in.') }
     finally { setBusy(false) }
   }
@@ -43,6 +67,7 @@ export function ApiSession({ onDemo, children }: Props) {
     setError('')
     try {
       setUser(await register(username, password))
+      notifyOtherTabs()
       setPassword('')
       setConfirm('')
     } catch (reason) {
@@ -54,6 +79,7 @@ export function ApiSession({ onDemo, children }: Props) {
 
   async function logout() {
     await signOut()
+    notifyOtherTabs()
     setUser(null)
     setPassword('')
     setConfirm('')

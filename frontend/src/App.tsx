@@ -13,6 +13,7 @@ export default function App() {
         mode="api"
         onModeChange={setMode}
         username={user.username}
+        userId={user.id}
         onSignOut={logout}
       />}
     </ApiSession>

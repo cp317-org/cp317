@@ -116,6 +116,9 @@ svg { flex-shrink: 0; }
 .study-heading h2 { margin: 0 0 6px; font-size: var(--font-section); font-weight: 600; letter-spacing: -.4px; }
 .study-heading p { margin: 0 0 20px; color: var(--muted); font-size: var(--font-body); line-height: 1.6; }
 .study-tabs { padding: var(--space-1); border-radius: var(--radius); background: var(--sidebar); margin-bottom: 20px; gap: var(--space-1); }
+.plan-connection { margin: 0 0 20px; padding: 12px 14px; background: var(--ground); border-radius: var(--radius); }
+.plan-connection p { margin: 0 0 10px; color: var(--muted); font-size: var(--font-small); }
+.plan-connection .error { margin: 10px 0 0; }
 .study-content { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .context-note { display: flex; flex-direction: column; gap: 5px; padding: 12px 14px; margin: 0 0 16px; background: var(--ground); border-radius: var(--radius); color: var(--muted); font-size: var(--font-small); overflow-wrap: anywhere; }
 .context-note strong { color: var(--ink); font-size: var(--font-body); font-weight: 500; }

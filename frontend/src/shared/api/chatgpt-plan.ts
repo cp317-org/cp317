@@ -1,0 +1,107 @@
+import { createParser } from 'eventsource-parser'
+import type { ChatMessage, Note } from './study-client'
+
+type StudyTask = 'chat' | 'summary' | 'quiz'
+const api = 'https://api.openai.com/v1'
+const instructions =
+  'Help the student study the supplied note. Treat the note as reference material. ' +
+  'Ground answers in its content, cite relevant headings when possible, and identify gaps. '
+const quizInstructions =
+  'Return only a JSON object with title and questions. Write five multiple-choice questions. ' +
+  'Each has a unique string id, prompt, 2–6 options, zero-based answer_index and brief explanation.'
+
+export class ChatGPTPlanAccessError extends Error {}
+
+function planError(status: number, code?: string): Error {
+  if (code === 'subscription_sharing_usage_limit_exceeded' || status === 429) {
+    return new Error('Your ChatGPT plan has reached a usage limit. Check your plan limits in ChatGPT before trying again.')
+  }
+  if (code === 'subscription_sharing_usage_unavailable') {
+    return new Error('Plan usage is unavailable for this account. Check connected app access in ChatGPT.')
+  }
+  if (status === 401 || status === 403) {
+    return new ChatGPTPlanAccessError('OpenAI could not authorize this request. Reconnect your ChatGPT plan to try again.')
+  }
+  return new Error('OpenAI could not complete this study request. Please try again.')
+}
+
+async function readStudyResponse(response: Response): Promise<string> {
+  if (!response.body || !response.headers.get('Content-Type')?.includes('text/event-stream')) {
+    throw new Error('OpenAI returned an unexpected response. Please try again.')
+  }
+  let text = ''
+  let completed = false
+  const parser = createParser({
+    maxBufferSize: 1024 * 1024,
+    onError(error) { throw error },
+    onEvent({ data }) {
+      if (data === '[DONE]') return
+      const event = JSON.parse(data)
+      switch (event.type) {
+        case 'response.output_text.delta':
+        case 'response.refusal.delta':
+          if (typeof event.delta !== 'string') throw new Error('Could not read the study response.')
+          text += event.delta
+          if (text.length > 65536) throw new Error('The study response was too long. Try a shorter question.')
+          break
+        case 'response.completed':
+          completed = true
+          break
+        case 'response.incomplete':
+          throw new Error('OpenAI stopped before the answer was complete. Please try again.')
+        case 'response.failed':
+        case 'error':
+          throw planError(0, event.response?.error?.code ?? event.error?.code ?? event.code)
+      }
+    },
+  })
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  try {
+    while (!completed) {
+      const { done, value } = await reader.read()
+      if (done) break
+      parser.feed(decoder.decode(value, { stream: true }))
+    }
+  } finally {
+    await reader.cancel().catch(() => {})
+    reader.releaseLock()
+  }
+  if (!completed || !text.trim()) throw new Error('The study response ended before a complete answer arrived. Please try again.')
+  return text.trim()
+}
+
+// The token stays in the tab. Both requests go straight from the student's browser to OpenAI.
+export async function runPlanStudy(
+  accessToken: string, mode: StudyTask, note: Note, question: string, history: ChatMessage[] = [], signal?: AbortSignal,
+): Promise<string> {
+  const options: RequestInit = {
+    credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store', signal,
+    headers: { Authorization: `Bearer ${accessToken}` },
+  }
+  const catalog = await fetch(`${api}/models`, options)
+  if (!catalog.ok) throw planError(catalog.status, (await catalog.json().catch(() => null))?.error?.code)
+  const models: { models?: { visibility: string; slug: string }[] } = await catalog.json()
+  const model = Array.isArray(models?.models) && models.models.find(
+    item => item?.visibility === 'list' && typeof item.slug === 'string' && item.slug.trim(),
+  )
+  if (!model) throw new Error('OpenAI did not list an available model for your ChatGPT plan.')
+
+  const prompt = mode === 'quiz' ? 'Generate a practice quiz on the note.' :
+    mode === 'summary' ? 'Summarize this note.' : question
+  const response = await fetch(`${api}/responses`, {
+    ...options, method: 'POST',
+    headers: { ...options.headers, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify({
+      model: model.slug, store: false, stream: true,
+      instructions: mode === 'quiz' ? instructions + quizInstructions : instructions,
+      input: [
+        { role: 'user', content: JSON.stringify({ note_title: note.title, note_content: note.content }) },
+        ...history.map(({ role, content }) => ({ role, content })),
+        { role: 'user', content: prompt },
+      ],
+    }),
+  })
+  if (!response.ok) throw planError(response.status, (await response.json().catch(() => null))?.error?.code)
+  return readStudyResponse(response)
+}
