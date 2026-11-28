@@ -5,11 +5,15 @@ export type ConnectionMode = 'hosted' | 'local' | null
 export type Pairing = { state: string; code: string; url: string; expiresAt: number }
 const signInTimeout = 5 * 60_000
 
+export function isLocalStudyspace() {
+  return window.location.protocol === 'http:' && window.location.hostname === '127.0.0.1' && !!window.location.port
+}
+
 export async function getChatGPTConnectionMode(): Promise<ConnectionMode> {
   const response = await request('/chatgpt/config/')
   if (!response || typeof response !== 'object' || !('enabled' in response) || response.enabled !== true) return null
   if ('local_pairing' in response && response.local_pairing === true) {
-    return ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname) ? 'local' : null
+    return isLocalStudyspace() ? 'local' : null
   }
   return 'hosted'
 }

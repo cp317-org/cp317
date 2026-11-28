@@ -24,7 +24,7 @@ export function ChatGPTPlanControl({ plan }: { plan: ChatGPTPlan }) {
     </> : <>
       {plan.selected
         ? <p>{plan.expired ? 'Your ChatGPT connection ended. Reconnect to use your plan.' : 'Connected to your ChatGPT plan in this tab.'}</p>
-        : <p>Use your own ChatGPT plan for study tools. When you ask, your browser sends your saved note and conversation to OpenAI. Your plan limits apply.</p>}
+        : <p>Use your own ChatGPT plan for study tools. When you ask, {plan.localPairing ? 'Studyspace on this Mac sends' : 'your browser sends'} your saved note and conversation to OpenAI. Your plan limits apply.</p>}
       {(!plan.selected || plan.expired) && <Button type="button" disabled={plan.connecting} onClick={() => void plan.connect()}>
         {plan.connecting ? 'Connecting…' : plan.localPairing ? 'Pair this Mac' : plan.expired ? 'Reconnect with ChatGPT' : 'Continue with ChatGPT'}
       </Button>}

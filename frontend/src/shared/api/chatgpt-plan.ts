@@ -1,4 +1,5 @@
 import { createParser } from 'eventsource-parser'
+import { isLocalStudyspace } from './chatgpt-auth'
 import type { ChatMessage, Note } from './study-client'
 
 type StudyTask = 'chat' | 'summary' | 'quiz'
@@ -71,7 +72,43 @@ async function readStudyResponse(response: Response): Promise<string> {
   return text.trim()
 }
 
-// The token stays in the tab. Both requests go straight from the student's browser to OpenAI.
+// Personal installations use the student's loopback runtime for the study request.
+export async function runLocalPlanStudy(
+  accessToken: string, mode: StudyTask, note: Note, question: string, history: ChatMessage[] = [], signal?: AbortSignal,
+): Promise<string> {
+  if (!isLocalStudyspace()) throw new Error('Open Studyspace on this Mac to use the paired plan.')
+  const csrf = document.cookie.split('; ').find(cookie => cookie.startsWith('csrftoken='))
+  if (!csrf) throw new Error('Sign in to Studyspace again before using your plan.')
+  const url = new URL('/api/chatgpt/local/study/', window.location.origin)
+  let response: Response
+  try {
+    response = await fetch(url.href, {
+      method: 'POST', mode: 'same-origin', credentials: 'same-origin', redirect: 'error',
+      referrerPolicy: 'no-referrer', cache: 'no-store', signal,
+      headers: {
+        'Content-Type': 'application/json', 'X-CSRFToken': decodeURIComponent(csrf.slice(10)),
+        'X-Studyspace-Plan': accessToken,
+      },
+      body: JSON.stringify({
+        mode, note: { title: note.title, content: note.content }, question,
+        history: history.map(({ role, content }) => ({ role, content })),
+      }),
+    })
+  } catch (error) {
+    if (signal?.aborted) throw error
+    throw new Error('Could not reach Studyspace on this Mac. Check that the local app is running.')
+  }
+  const result = await response.json().catch(() => null)
+  if (response.status === 401) throw new ChatGPTPlanAccessError('Reconnect your ChatGPT plan to continue.')
+  if (!response.ok) {
+    const detail = typeof result?.detail === 'string' ? result.detail.slice(0, 500) : ''
+    throw new Error(detail || 'The local study request failed. Please try again.')
+  }
+  if (typeof result?.text !== 'string' || !result.text.trim()) throw new Error('OpenAI returned an empty study response.')
+  return result.text.trim()
+}
+
+// For hosted websites the student's browser connects directly to OpenAI.
 export async function runPlanStudy(
   accessToken: string, mode: StudyTask, note: Note, question: string, history: ChatMessage[] = [], signal?: AbortSignal,
 ): Promise<string> {

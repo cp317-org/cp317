@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { cancelLocalPairing, connectChatGPT, getChatGPTConnectionMode, prepareLocalPairing } from '../../shared/api/chatgpt-auth'
 import type { ConnectionMode, Pairing, PlanGrant } from '../../shared/api/chatgpt-auth'
-import { ChatGPTPlanAccessError, runPlanStudy } from '../../shared/api/chatgpt-plan'
+import { ChatGPTPlanAccessError, runLocalPlanStudy, runPlanStudy } from '../../shared/api/chatgpt-plan'
 import { getSession, SESSION_CHANGED } from '../../shared/api/study-client'
 import type { ChatMessage, Note } from '../../shared/api/study-client'
 
@@ -124,13 +124,14 @@ export function useChatGPTPlan(userId?: string) {
     setRevision(value => value + 1)
   }
 
-  async function run(mode: 'summary' | 'chat' | 'quiz', note: Note, question: string, history: ChatMessage[], signal: AbortSignal) {
+  async function run(task: 'summary' | 'chat' | 'quiz', note: Note, question: string, history: ChatMessage[], signal: AbortSignal) {
     await verifyUser(signal)
     if (!grant || Date.now() >= grant.expiresAt) {
       setGrant(null)
       throw new Error('Reconnect your ChatGPT plan to continue.')
     }
-    try { return await runPlanStudy(grant.accessToken, mode, note, question, history, signal) }
+    const study = mode === 'local' ? runLocalPlanStudy : runPlanStudy
+    try { return await study(grant.accessToken, task, note, question, history, signal) }
     catch (reason) {
       if (!signal.aborted && reason instanceof ChatGPTPlanAccessError) setGrant(null)
       throw reason

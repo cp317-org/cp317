@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ChatGPTPlanAccessError, runPlanStudy } from './chatgpt-plan'
+import { ChatGPTPlanAccessError, runLocalPlanStudy, runPlanStudy } from './chatgpt-plan'
 
 const note = { id: 'private-note-id', title: 'Water cycle', content: 'Water condenses into clouds.', updated_at: '' }
 
@@ -63,5 +63,54 @@ describe('using a personal ChatGPT plan', () => {
     await expect(runPlanStudy('test-plan', 'summary', note, '')).rejects.toThrow(/available model/)
     await expect(runPlanStudy('test-plan', 'summary', note, '')).rejects.toBeInstanceOf(ChatGPTPlanAccessError)
     expect(fetch.mock.calls.every(([url]) => url.endsWith('/models'))).toBe(true)
+  })
+})
+
+const { jsdom } = globalThis as unknown as { jsdom: { reconfigure(options: { url: string }): void } }
+
+describe('using a locally paired plan', () => {
+  const originalUrl = window.location.href
+  afterEach(() => {
+    document.cookie = 'csrftoken=; max-age=0; path=/'
+    jsdom.reconfigure({ url: originalUrl })
+  })
+
+  it('sends one study task to the current loopback origin with CSRF and session credentials', async () => {
+    jsdom.reconfigure({ url: 'http://127.0.0.1:15173/' })
+    document.cookie = 'csrftoken=test-csrf; path=/'
+    const fetch = vi.fn<typeof window.fetch>().mockResolvedValue(Response.json({ text: 'Condensation.' }))
+    vi.stubGlobal('fetch', fetch)
+    const history = [{ role: 'assistant' as const, content: 'Water cools.' }]
+    await expect(runLocalPlanStudy('fixture', 'chat', note, 'What happens next?', history)).resolves.toBe('Condensation.')
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(fetch).toHaveBeenCalledWith('http://127.0.0.1:15173/api/chatgpt/local/study/', expect.objectContaining({
+      method: 'POST', credentials: 'same-origin', mode: 'same-origin', redirect: 'error',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': 'test-csrf', 'X-Studyspace-Plan': 'fixture' },
+      body: JSON.stringify({
+        mode: 'chat', note: { title: note.title, content: note.content }, question: 'What happens next?', history,
+      }),
+    }))
+  })
+
+  it('refuses to send a local grant from a hosted origin or without a CSRF session', async () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    jsdom.reconfigure({ url: 'https://studyspace.example/' })
+    await expect(runLocalPlanStudy('fixture', 'summary', note, '')).rejects.toThrow(/this Mac/)
+    jsdom.reconfigure({ url: 'http://127.0.0.1:15173/' })
+    await expect(runLocalPlanStudy('fixture', 'summary', note, '')).rejects.toThrow(/sign in/i)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('preserves quota feedback and requires re-pairing only on a rejected grant', async () => {
+    jsdom.reconfigure({ url: 'http://127.0.0.1:15173/' })
+    document.cookie = 'csrftoken=test-csrf; path=/'
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ detail: 'Usage limit reached.' }, { status: 429 }))
+      .mockResolvedValueOnce(Response.json({ detail: 'Grant expired.' }, { status: 401 }))
+    vi.stubGlobal('fetch', fetch)
+    await expect(runLocalPlanStudy('fixture', 'quiz', note, '')).rejects.toThrow('Usage limit reached.')
+    await expect(runLocalPlanStudy('fixture', 'quiz', note, '')).rejects.toBeInstanceOf(ChatGPTPlanAccessError)
+    expect(fetch).toHaveBeenCalledTimes(2)
   })
 })
