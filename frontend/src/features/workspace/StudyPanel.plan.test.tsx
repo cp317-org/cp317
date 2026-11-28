@@ -117,7 +117,8 @@ it('shows the Studyspace code before opening a local pairing page, then removes 
   const pairing = { code: 'ABCD-2345', state: 'test-state', url: 'http://127.0.0.1/auth/openai/pair.html', expiresAt: Date.now() + 300000 }
   const cancel = vi.spyOn(auth, 'cancelLocalPairing').mockResolvedValue(null)
   vi.spyOn(auth, 'prepareLocalPairing').mockResolvedValue(pairing)
-  setup('local')
+  const localStudy = vi.spyOn(inference, 'runLocalPlanStudy').mockResolvedValue('Local study answer')
+  const { run } = setup('local')
   const create = await screen.findByRole('button', { name: 'Pair this Mac' })
   fireEvent.click(create)
   expect(await screen.findByText(pairing.code)).toBeInTheDocument()
@@ -132,4 +133,8 @@ it('shows the Studyspace code before opening a local pairing page, then removes 
   expect(auth.connectChatGPT).toHaveBeenCalledWith(expect.any(AbortSignal), pairing, expect.any(Function))
   expect(cancel).toHaveBeenCalledTimes(1)
   expect(screen.queryByText(pairing.code)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Summarize this note' }))
+  await screen.findByText('Local study answer')
+  expect(localStudy).toHaveBeenCalledOnce()
+  expect(run).not.toHaveBeenCalled()
 })
