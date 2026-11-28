@@ -84,7 +84,7 @@ describe('using a locally paired plan', () => {
     await expect(runLocalPlanStudy('fixture', 'chat', note, 'What happens next?', history)).resolves.toBe('Condensation.')
     expect(fetch).toHaveBeenCalledOnce()
     expect(fetch).toHaveBeenCalledWith('http://127.0.0.1:15173/api/chatgpt/local/study/', expect.objectContaining({
-      method: 'POST', credentials: 'same-origin', mode: 'same-origin', redirect: 'error',
+      method: 'POST', credentials: 'same-origin', mode: 'same-origin', redirect: 'error', referrerPolicy: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': 'test-csrf', 'X-Studyspace-Plan': 'fixture' },
       body: JSON.stringify({
         mode: 'chat', note: { title: note.title, content: note.content }, question: 'What happens next?', history,
