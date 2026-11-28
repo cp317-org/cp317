@@ -100,7 +100,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
-    "DEFAULT_THROTTLE_RATES": {"ai_burst": "10/min", "ai_hourly": "60/hour", "login": "5/min", "api_key_create": "5/min"},
+    "DEFAULT_THROTTLE_RATES": {"ai_burst": "10/min", "ai_hourly": "60/hour", "login": "5/min", "api_key_create": "5/min", "chatgpt_connect": "5/min"},
     "NUM_PROXIES": 0,
 }
 
@@ -146,3 +146,9 @@ RESOURCE_STORAGE_ROOT = Path(os.environ.get("RESOURCE_STORAGE_ROOT", str(BASE_DI
 S3_BUCKET_NAME = os.environ.get("S3_BUCKET_NAME", "").strip()
 RESOURCE_MAX_BYTES = 10 * 1024 * 1024
 REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]["resource_upload"] = "10/min"
+
+# Issued to Studyspace for the private Sign in with ChatGPT plan-usage integration.
+CHATGPT_OAUTH_CLIENT_ID = os.environ.get("CHATGPT_OAUTH_CLIENT_ID", "").strip()
+CHATGPT_OAUTH_REDIRECT_URI = os.environ.get("CHATGPT_OAUTH_REDIRECT_URI", "").strip()
+CHATGPT_OAUTH_CLIENT_SECRET = os.environ.get("CHATGPT_OAUTH_CLIENT_SECRET", "").strip()
+CHATGPT_OAUTH_TOKEN_AUTH_METHOD = os.environ.get("CHATGPT_OAUTH_TOKEN_AUTH_METHOD", "client_secret_basic").strip()

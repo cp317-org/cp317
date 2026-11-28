@@ -21,6 +21,14 @@ Backend developers: start with [the backend structure and request trees](documen
 
 The frontend adds `react-markdown` to render Markdown safely without injecting HTML. It installs through the existing npm workspace, requires no extra service or provider key, and is bundled into the static build. Raw HTML and remote images are disabled.
 
+## Personal ChatGPT plans
+
+With an approved Studyspace registration, a signed-in student can choose **Continue with ChatGPT** in Study tools. Summaries, questions and practice quizzes then use that student's plan. The tab keeps the short-lived grant in memory. Opening a new tab, reloading, or reaching expiry requires connecting again. Students can disconnect in Study tools and manage access in [ChatGPT usage settings](https://chatgpt.com/settings/usage).
+
+Deploy the Django OAuth endpoints and their database migration along with the matching frontend. Configure the backend using the client ID, token authentication method and optional client secret supplied for Studyspace. Use the exact registered frontend callback ending in `/auth/openai/callback.html`. See [the production environment example](infra/production.env.example) for the setting names and [OpenAI's website registration guide](https://developers.openai.com/siwc/request-client-id) for enrollment. Request the **Sign in and ChatGPT plan use for AI requests** capability. Keep client secrets in the private backend environment.
+
+To check a live registration, sign in to Studyspace, save a note with the text “In this example, a blue token counts as three points,” connect the test user's plan, and ask “How many points does a blue token count for?” The response should say three. Check the connected app in ChatGPT usage settings, then disconnect in Studyspace.
+
 ## Start locally
 
 Install **Node.js 24** and **Docker with Compose v2**. Keep Docker running. Node packages and containers are installed locally; no VPS is needed to develop.

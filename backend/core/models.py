@@ -50,3 +50,12 @@ class UserAPI(models.Model):
 
     def __str__(self):
         return f"id: {self.id}"
+
+
+class ChatGPTAuthorization(models.Model):
+    """Short-lived proof of a pending grant. Token responses are never stored."""
+
+    state_digest = models.CharField(max_length=64, primary_key=True)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    session_digest = models.CharField(max_length=64)
+    expires_at = models.DateTimeField(db_index=True)

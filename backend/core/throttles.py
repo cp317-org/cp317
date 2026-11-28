@@ -18,3 +18,7 @@ class LoginThrottle(AnonRateThrottle):
 
 class APIKeyCreateThrottle(UserRateThrottle):
     scope = "api_key_create"
+
+
+class ChatGPTConnectThrottle(UserRateThrottle):
+    scope = "chatgpt_connect"

@@ -5,3 +5,5 @@ gunicorn>=26.2,<27
 whitenoise>=6.12,<7
 boto3>=1.40,<2
 cryptography>=50,<51
+PyJWT[crypto]>=2.12,<3
+urllib3>=2,<3

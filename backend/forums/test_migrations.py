@@ -12,7 +12,8 @@ class ForumUpgradeTests(TransactionTestCase):
         legacy = [("forums", "0006_vote_value"), ("core", "0003_merge_userapi_username")]
         # Remove the sibling privacy/resources branch while retaining the exact
         # teammate voting schema, as an existing develop database would have it.
-        executor.migrate([("forums", "0003_comment_parent"), ("resources", None)])
+        executor.migrate([("forums", "0003_comment_parent"), ("resources", None),
+                          ("core", "0003_merge_userapi_username")])
         executor = MigrationExecutor(connection)
         executor.migrate(legacy)
         try:
