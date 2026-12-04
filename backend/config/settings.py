@@ -120,6 +120,15 @@ except ValueError:
     raise ImproperlyConfigured("BEDROCK_TIMEOUT_SECONDS must be numeric.") from None
 if not 0 < BEDROCK_TIMEOUT_SECONDS <= 120:
     raise ImproperlyConfigured("BEDROCK_TIMEOUT_SECONDS must be greater than zero and at most 120.")
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip()
+try:
+    GEMINI_TIMEOUT_SECONDS = float(os.environ.get("GEMINI_TIMEOUT_SECONDS", "120"))
+except ValueError:
+    raise ImproperlyConfigured("GEMINI_TIMEOUT_SECONDS must be numeric.") from None
+if not 0 < GEMINI_TIMEOUT_SECONDS <= 120:
+    raise ImproperlyConfigured("GEMINI_TIMEOUT_SECONDS must be greater than zero and at most 120.")
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,

@@ -29,7 +29,7 @@ CONFLICTING_CREDENTIALS = (
     SECRET_KEY="private-release-value-with-at-least-fifty-distinctly-mixed-characters-782!",
     ALLOWED_HOSTS=["api.cp317.school"], CSRF_TRUSTED_ORIGINS=["https://study.cp317.school"],
     RESOURCE_STORAGE_BACKEND="s3", AWS_REGION="us-east-2", S3_BUCKET_NAME="cp317-study-resources",
-    BEDROCK_MODEL_ID="",
+    BEDROCK_MODEL_ID="", GEMINI_API_KEY="", GEMINI_MODEL="",
     LOCAL_KEK_B64=base64.urlsafe_b64encode(bytes(range(32))).decode(),
 )
 class ReleaseConfigurationTests(SimpleTestCase):
@@ -55,6 +55,17 @@ class ReleaseConfigurationTests(SimpleTestCase):
     def test_requires_complete_ai_configuration_when_requested(self):
         with self.assertRaisesMessage(CommandError, "Set BEDROCK_MODEL_ID"):
             call_command("check_release", require_ai=True)
+
+    @override_settings(GEMINI_API_KEY="private-test-value", GEMINI_MODEL="gemini-test")
+    def test_shared_gemini_passes_offline_preflight_without_bedrock(self):
+        output = StringIO()
+        with patch("core.gemini.genai.Client") as client:
+            call_command("check_release", require_ai=True, stdout=output)
+        client.assert_not_called()
+        self.assertIn("passed (offline)", output.getvalue())
+        self.assertIn("Shared Gemini is configured", output.getvalue())
+        self.assertIn("Verify live bucket access", output.getvalue())
+        self.assertNotIn("private-test-value", output.getvalue())
 
     @override_settings(AWS_REGION="us-east-1", BEDROCK_MODEL_ID="amazon.nova-lite-v1:0")
     def test_ai_preflight_identifies_the_target_and_keeps_live_acceptance_separate(self):

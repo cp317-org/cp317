@@ -22,6 +22,7 @@ ORIGIN = "http://127.0.0.1:15173"
 
 @override_settings(STUDYSPACE_LOCAL_CHATGPT=True, STUDYSPACE_LOCAL_ORIGIN=ORIGIN,
                    DEBUG=True, ALLOWED_HOSTS=["127.0.0.1", "remote.example"])
+@override_settings(GEMINI_API_KEY="", GEMINI_MODEL="")
 class LocalChatGPTTests(TestCase):
     @classmethod
     def setUpTestData(cls):

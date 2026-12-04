@@ -17,6 +17,7 @@ def question(**changes):
             "answer_index": 0, "explanation": "A useful increment.", **changes}
 
 
+@override_settings(GEMINI_API_KEY="", GEMINI_MODEL="")
 class StudyApiTests(TestCase):
     @classmethod
     def setUpTestData(cls):

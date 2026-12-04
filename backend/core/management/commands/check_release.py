@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
+from core import gemini
 from core.auth_crypto import KeyStorageError, validate_local_kek
 from config.aws_credentials import CredentialProcessError, validate_configuration
 from resources.storage import BUCKET_REGIONS
@@ -36,7 +37,7 @@ class Command(BaseCommand):
     requires_system_checks = []
 
     def add_arguments(self, parser):
-        parser.add_argument("--require-ai", action="store_true", help="Require the regional Bedrock model for AI acceptance.")
+        parser.add_argument("--require-ai", action="store_true", help="Require a configured study AI provider for acceptance.")
 
     def handle(self, *args, **options):
         problems = []
@@ -105,12 +106,14 @@ class Command(BaseCommand):
             except CredentialProcessError:
                 variable = "CP317_BEDROCK_IDENTITY_DIR" if credential_mode == "bedrock-iot" else "CP317_AWS_IDENTITY_DIR"
                 problems.append(f"Configure a valid workload endpoint, role alias, certificate and private key using {variable}.")
-        if options["require_ai"] and not settings.BEDROCK_MODEL_ID:
-            problems.append("Set BEDROCK_MODEL_ID to the regional Nova Lite model before AI acceptance.")
+        if options["require_ai"] and not settings.BEDROCK_MODEL_ID and not gemini.configured():
+            problems.append("Set BEDROCK_MODEL_ID or configure the shared GEMINI_API_KEY and GEMINI_MODEL before AI acceptance.")
         if problems:
             raise CommandError("Release configuration is incomplete:\n- " + "\n- ".join(problems))
         self.stdout.write(self.style.SUCCESS("Release configuration checks passed (offline)."))
-        if not settings.BEDROCK_MODEL_ID:
+        if gemini.configured():
+            self.stdout.write("Shared Gemini is configured for authenticated note chat and quizzes.")
+        elif not settings.BEDROCK_MODEL_ID:
             self.stdout.write("AI is disabled. Live AI acceptance remains pending.")
         else:
             self.stdout.write(f"Bedrock model {settings.BEDROCK_MODEL_ID} selected in {settings.BEDROCK_REGION}.")

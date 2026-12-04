@@ -21,6 +21,7 @@ from . import bedrock
 from .models import Note, Quiz
 
 
+@override_settings(GEMINI_API_KEY="", GEMINI_MODEL="")
 class AIFailureApiTests(TestCase):
     @classmethod
     def setUpTestData(cls):

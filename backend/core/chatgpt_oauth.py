@@ -17,7 +17,7 @@ from django.views.decorators.debug import sensitive_variables
 from rest_framework.decorators import api_view, throttle_classes
 from rest_framework.response import Response
 
-from . import local_chatgpt
+from . import gemini, local_chatgpt
 from .models import ChatGPTAuthorization, LocalChatGPTRegistration
 from .throttles import ChatGPTConnectThrottle, ChatGPTPairThrottle
 
@@ -94,11 +94,12 @@ def authorization_url(state, client, redirect_uri, scopes, extra=None):
 @never_cache
 @api_view(["GET"])
 def config(request):
+    capabilities = {"shared_gemini": True} if gemini.configured() else {}
     if settings.STUDYSPACE_LOCAL_CHATGPT:
         if local_chatgpt.is_local_request(request):
-            return Response({"enabled": True, "local_pairing": True})
-        return Response({"enabled": False})
-    return Response({"enabled": configured()})
+            return Response({"enabled": True, "local_pairing": True, **capabilities})
+        return Response({"enabled": False, **capabilities})
+    return Response({"enabled": configured(), **capabilities})
 
 
 @never_cache

@@ -6,7 +6,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import bedrock
+from . import bedrock, gemini
 from .models import Note, Quiz, UserAPI
 from .serializers import (
     ChatMessageSerializer, ChatRequestSerializer, GenerateQuizRequestSerializer,
@@ -51,15 +51,16 @@ class NoteUpdateView(generics.UpdateAPIView):
 
 
 class NoteChatView(APIView):
-    """Authorize the saved note before sending validated study material to Bedrock."""
+    """Authorize the saved note before sending validated study material to the configured provider."""
     throttle_classes = [AIBurstThrottle, AIHourlyThrottle]
 
     def post(self, request, pk):
         note = get_object_or_404(Note.objects.filter(owner=request.user), pk=pk)
         payload = ChatRequestSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
-        with bedrock.operation("chat"):
-            reply = bedrock.explain_note(note.content, payload.validated_data["messages"])
+        provider = gemini if gemini.configured() else bedrock
+        with provider.operation("chat"):
+            reply = provider.explain_note(note.content, payload.validated_data["messages"])
             output = ChatMessageSerializer(data=reply)
             if not output.is_valid() or output.validated_data["role"] != "assistant":
                 raise bedrock.AIError()
@@ -74,8 +75,9 @@ class GenerateQuizView(APIView):
         note = get_object_or_404(Note.objects.filter(owner=request.user), pk=pk)
         payload = GenerateQuizRequestSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
-        with bedrock.operation("quiz"):
-            generated = bedrock.generate_quiz(note.content)
+        provider = gemini if gemini.configured() else bedrock
+        with provider.operation("quiz"):
+            generated = provider.generate_quiz(note.content)
             draft = QuizDraftSerializer(data={**generated, "note_id": str(note.pk)})
             # Invalid provider output is a gateway error, not a client validation error.
             if not draft.is_valid():

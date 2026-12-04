@@ -23,6 +23,7 @@ from .models import ChatGPTAuthorization
 @override_settings(CHATGPT_OAUTH_CLIENT_ID="studyspace-test", CHATGPT_OAUTH_CLIENT_SECRET="test-only",
                    CHATGPT_OAUTH_REDIRECT_URI="https://study.example.edu/auth/openai/callback.html",
                    CHATGPT_OAUTH_TOKEN_AUTH_METHOD="client_secret_basic")
+@override_settings(GEMINI_API_KEY="", GEMINI_MODEL="")
 class ChatGPTOAuthTests(TestCase):
     @classmethod
     def setUpTestData(cls):
