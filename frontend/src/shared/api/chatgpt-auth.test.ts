@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { connectChatGPT, prepareLocalPairing } from './chatgpt-auth'
+import { connectChatGPT, getStudyProviders, prepareLocalPairing } from './chatgpt-auth'
 
 const state = 'unique-server-state-for-this-attempt'
 const authorization_url = 'https://auth.openai.com/api/accounts/authorize?state=' + state
@@ -112,3 +112,13 @@ it.each(['https://another.example/auth/openai/pair.html', '/auth/openai/pair.htm
     expect(window.open).not.toHaveBeenCalled()
   },
 )
+
+it.each([{}, { shared_gemini: false }])('keeps legacy hosted routing unless the server advertises shared Gemini', async fields => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ enabled: true, ...fields })))
+  await expect(getStudyProviders()).resolves.toEqual({ planMode: 'hosted', sharedGemini: false })
+})
+
+it.each([[{}], [[]], [{ enabled: true, shared_gemini: 'true' }], [{ enabled: 'false' }]])('rejects unknown or malformed study settings', async config => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(config)))
+  await expect(getStudyProviders()).rejects.toThrow('study tool settings')
+})

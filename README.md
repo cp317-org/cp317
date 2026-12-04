@@ -23,7 +23,9 @@ The frontend adds `react-markdown` to render Markdown safely without injecting H
 
 ## Ask about a note on the hosted site
 
-Save your note and open **Study tools → Ask AI**. Type a question or choose **Summarize this note**, then select **Copy note and question**. Choose **Open ChatGPT**, sign in to your own ChatGPT account if prompted, then paste and send. The copied text includes your question, note title, and saved content. Answers and follow-ups stay in that ChatGPT conversation. If the browser blocks clipboard access, select and copy the text shown in Studyspace.
+Sign in with your existing Studyspace account, save a note, and open **Study tools → Ask AI**. When the server enables shared Gemini, select **Summarize this note**, or type a question and choose **Send message**. Your saved note and question go through Studyspace to Google Gemini. The answer appears in Studyspace, where you can ask a follow-up. Open **Practice quiz → Generate quiz** to practice the same note, check your answers, and save the quiz. Studyspace supplies the Gemini key on the server. Your Studyspace sign-in is all you need.
+
+The frontend enables this flow when the signed-in response from `GET /api/chatgpt/config/` includes `"shared_gemini": true`. If Studyspace cannot check the AI service, choose **Retry study tools**. On older hosted deployments, **Copy note and question** and **Open ChatGPT** let you paste your saved note title, content, and question into a separate ChatGPT conversation. Answers and follow-ups appear there. If your browser blocks clipboard access, select and copy the text shown in Studyspace.
 
 ## Create a study video
 

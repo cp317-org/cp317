@@ -1,7 +1,8 @@
 import { request } from './request'
 
 export type PlanGrant = { accessToken: string; expiresAt: number }
-export type ConnectionMode = 'hosted' | 'local' | null
+type ConnectionMode = 'hosted' | 'local' | null
+export type StudyProviders = { planMode: ConnectionMode; sharedGemini: boolean }
 export type Pairing = { state: string; code: string; url: string; expiresAt: number }
 const signInTimeout = 5 * 60_000
 
@@ -9,13 +10,20 @@ export function isLocalStudyspace() {
   return window.location.protocol === 'http:' && window.location.hostname === '127.0.0.1' && !!window.location.port
 }
 
-export async function getChatGPTConnectionMode(): Promise<ConnectionMode> {
-  const response = await request('/chatgpt/config/')
-  if (!response || typeof response !== 'object' || !('enabled' in response) || response.enabled !== true) return null
-  if ('local_pairing' in response && response.local_pairing === true) {
-    return isLocalStudyspace() ? 'local' : null
+export async function getStudyProviders(signal?: AbortSignal): Promise<StudyProviders> {
+  const config = await request('/chatgpt/config/', 'GET', undefined, signal)
+  if (!config || typeof config !== 'object' || (!('enabled' in config) && !('shared_gemini' in config)) ||
+      ('enabled' in config && typeof config.enabled !== 'boolean') ||
+      ('shared_gemini' in config && typeof config.shared_gemini !== 'boolean') ||
+      ('local_pairing' in config && typeof config.local_pairing !== 'boolean')) {
+    throw new Error('Studyspace could not read the study tool settings.')
   }
-  return 'hosted'
+  let planMode: ConnectionMode = null
+  if ('enabled' in config && config.enabled === true) {
+    if (!('local_pairing' in config) || config.local_pairing !== true) planMode = 'hosted'
+    else if (isLocalStudyspace()) planMode = 'local'
+  }
+  return { planMode, sharedGemini: 'shared_gemini' in config && config.shared_gemini === true }
 }
 
 async function startTransaction(signal: AbortSignal) {

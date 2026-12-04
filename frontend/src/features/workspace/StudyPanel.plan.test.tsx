@@ -10,7 +10,7 @@ const grant = { accessToken: 'private-access-token', expiresAt: Date.now() + 60_
 const question = { prompt: 'How?', options: ['Mitosis', 'Rain'], answer_index: 0, explanation: 'Mitosis is cell division.' }
 
 function setup(enabled: boolean | 'local' = true) {
-  vi.spyOn(auth, 'getChatGPTConnectionMode').mockResolvedValue(enabled === 'local' ? 'local' : enabled ? 'hosted' : null)
+  vi.spyOn(auth, 'getStudyProviders').mockResolvedValue({ planMode: enabled === 'local' ? 'local' : enabled ? 'hosted' : null, sharedGemini: false })
   vi.spyOn(auth, 'connectChatGPT').mockResolvedValue(grant)
   const run = vi.spyOn(inference, 'runPlanStudy').mockResolvedValue('My plan answer')
   const me = vi.spyOn(study, 'getSession').mockResolvedValue({ id: 'student-a', username: 'Alice' })
@@ -30,7 +30,7 @@ afterEach(() => vi.restoreAllMocks())
 
 it('prepares a hosted summary in ChatGPT when no plan connection is configured', async () => {
   const { run, hosted } = setup(false)
-  fireEvent.click(screen.getByRole('button', { name: 'Summarize this note' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Summarize this note' }))
   expect(screen.getByLabelText('Question for ChatGPT')).toHaveValue('Summarize this note')
   expect(hosted.chat).not.toHaveBeenCalled()
   expect(screen.queryByRole('button', { name: /continue with chatgpt/i })).toBeNull()
@@ -137,4 +137,87 @@ it('shows the Studyspace code before opening a local pairing page, then removes 
   await screen.findByText('Local study answer')
   expect(localStudy).toHaveBeenCalledOnce()
   expect(run).not.toHaveBeenCalled()
+})
+
+it.each([false, true])('uses shared Gemini directly for summaries, follow-ups and saved quizzes with plan sign-in enabled=%s', async enabled => {
+  const draft = { note_id: note.id, title: 'Division review', questions: [{ ...question, id: 'q1' }] }
+  const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
+  const chatRequests: study.ChatMessage[][] = []
+  const fetch = vi.fn(async (url: string, options?: RequestInit) => {
+    if (url === '/api/chatgpt/config/') return json({ enabled, shared_gemini: true })
+    if (url === '/api/notes/note/chat/') {
+      chatRequests.push(JSON.parse(String(options?.body)).messages)
+      return json({ role: 'assistant', content: chatRequests.length === 1 ? 'The note discusses cell division.' : 'Mitosis.' })
+    }
+    if (url === '/api/notes/note/quiz/') return json(draft)
+    if (url === '/api/quizzes/' && options?.method === 'POST') return json({ ...draft, id: 'quiz', created_at: note.updated_at })
+    throw Error('Unexpected endpoint')
+  })
+  vi.stubGlobal('fetch', fetch)
+  const client = study.createStudyClient('api')
+  render(<StudyPanel client={client} mode="api" userId="student-a" note={note} ready hidden={false} onSaveQuiz={client.saveQuiz} />)
+  expect(await screen.findByText(/sends your saved note to Google Gemini/)).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Continue with ChatGPT' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Copy note and question' })).toBeNull()
+  expect(screen.queryByText(/Amazon Bedrock/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Summarize this note' }))
+  expect(await screen.findByText('The note discusses cell division.')).toBeVisible()
+  expect(screen.getByText('Gemini')).toBeVisible()
+  fireEvent.change(screen.getByLabelText('Ask about this note'), { target: { value: 'What is one example?' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+  expect(await screen.findByText('Mitosis.')).toBeVisible()
+  expect(chatRequests[1]).toEqual([
+    { role: 'user', content: 'Summarize this note' }, { role: 'assistant', content: 'The note discusses cell division.' },
+    { role: 'user', content: 'What is one example?' },
+  ])
+  fireEvent.click(screen.getByRole('button', { name: 'Practice quiz' }))
+  expect(screen.getByText(/Google Gemini to generate a quiz/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Generate quiz' }))
+  expect(await screen.findByText('Division review')).toBeVisible()
+  fireEvent.click(screen.getByRole('radio', { name: 'Mitosis' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Check answers' }))
+  expect(screen.getByText('1 of 1 correct')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Save quiz' }))
+  expect(await screen.findByText('Saved. Find it under Saved quizzes in your library.')).toBeVisible()
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+    '/api/chatgpt/config/', '/api/notes/note/chat/', '/api/notes/note/chat/', '/api/notes/note/quiz/', '/api/quizzes/',
+  ])
+})
+
+it('blocks chat and quizzes when discovery fails and resumes only after a successful retry', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(new Response('{}', { status: 503 }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ shared_gemini: true, enabled: false })))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ role: 'assistant', content: 'A shared Gemini answer.' })))
+  vi.stubGlobal('fetch', fetch)
+  const client = study.createStudyClient('api')
+  render(<StudyPanel client={client} mode="api" userId="student-a" note={note} ready hidden={false} onSaveQuiz={client.saveQuiz} />)
+  await screen.findByRole('button', { name: 'Retry study tools' })
+  expect(screen.queryByText(/Gemini|Bedrock|ChatGPT/)).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Copy note and question' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Send message' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Practice quiz' }))
+  expect(screen.getByRole('button', { name: 'Generate quiz' })).toBeDisabled()
+  expect(screen.queryByText(/Gemini|Bedrock|ChatGPT/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Retry study tools' }))
+  expect(await screen.findByText(/Google Gemini to generate a quiz/)).toBeVisible()
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/chatgpt/config/', '/api/chatgpt/config/'])
+  fireEvent.click(screen.getByRole('button', { name: 'Ask AI' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Summarize this note' }))
+  expect(await screen.findByText('A shared Gemini answer.')).toBeVisible()
+})
+
+it('offers a retry when the provider check times out', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.spyOn(auth, 'getStudyProviders').mockImplementation(signal => new Promise((_, reject) => {
+      signal?.addEventListener('abort', () => reject(new Error('Aborted')), { once: true })
+    }))
+    const client = study.createStudyClient('api')
+    render(<StudyPanel client={client} mode="api" userId="student-a" note={note} ready hidden={false} onSaveQuiz={client.saveQuiz} />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+    expect(screen.getByRole('button', { name: 'Retry study tools' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Copy note and question' })).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
 })

@@ -136,6 +136,7 @@ describe('backend integration', () => {
       if (url.endsWith('/health/')) return response({ status: 'ok', database: 'ok' })
       if (url.endsWith('/notes/')) return response([apiNote])
       if (url.endsWith('/quiz/')) return response(quiz)
+      if (url.endsWith('/chatgpt/config/')) return response({ enabled: false })
       if (options.method === 'POST') return response({ ...quiz, id: 'quiz1', created_at: apiNote.updated_at })
       return new Promise<Response>(resolve => { resolveLibrary = resolve })
     }))
@@ -199,6 +200,7 @@ describe('backend integration', () => {
     onTestFinished(() => local.mockRestore())
     let resolveChat!: (response: Response) => void
     const fetch = vi.fn(async (url: string) => {
+      if (url.endsWith('/chatgpt/config/')) return response({ enabled: false })
       if (url.endsWith('/health/')) return response({ status: 'ok', database: 'ok' })
       if (url.endsWith('/auth/me/')) return response({ user: { id: '1', username: 'student' } })
       if (url.endsWith('/chat/')) return new Promise<Response>(resolve => { resolveChat = resolve })

@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { cancelLocalPairing, connectChatGPT, getChatGPTConnectionMode, prepareLocalPairing } from '../../shared/api/chatgpt-auth'
-import type { ConnectionMode, Pairing, PlanGrant } from '../../shared/api/chatgpt-auth'
+import { cancelLocalPairing, connectChatGPT, getStudyProviders, prepareLocalPairing } from '../../shared/api/chatgpt-auth'
+import type { Pairing, PlanGrant, StudyProviders } from '../../shared/api/chatgpt-auth'
 import { ChatGPTPlanAccessError, runLocalPlanStudy, runPlanStudy } from '../../shared/api/chatgpt-plan'
 import { getSession, SESSION_CHANGED } from '../../shared/api/study-client'
 import type { ChatMessage, Note } from '../../shared/api/study-client'
 
 export function useChatGPTPlan(userId?: string) {
-  const [mode, setMode] = useState<ConnectionMode>(null)
+  const [providers, setProviders] = useState<StudyProviders | 'failed' | null>(null)
+  const [configAttempt, setConfigAttempt] = useState(0)
+  const config = providers === 'failed' ? null : providers
+  const mode = config?.planMode ?? null
   const [pairing, setPairing] = useState<Pairing | null>(null)
   const showPopup = useRef<(() => void) | null>(null)
   const [selected, setSelected] = useState(false)
@@ -19,7 +22,27 @@ export function useChatGPTPlan(userId?: string) {
   useEffect(() => {
     if (!userId) return
     let active = true
-    void getChatGPTConnectionMode().then(result => { if (active) setMode(result) }).catch(() => {})
+    const configRequest = new AbortController()
+    // Offer a retry when provider discovery stalls.
+    const timeout = window.setTimeout(() => configRequest.abort(), 5000)
+    void getStudyProviders(configRequest.signal)
+      .then(result => { if (active) setProviders(result) })
+      .catch(() => { if (active) setProviders('failed') })
+      .finally(() => window.clearTimeout(timeout))
+    return () => {
+      active = false
+      configRequest.abort()
+      window.clearTimeout(timeout)
+    }
+  }, [userId, configAttempt])
+
+  function retryProviders() {
+    setProviders(null)
+    setConfigAttempt(value => value + 1)
+  }
+
+  useEffect(() => {
+    if (!userId) return
     // A restored browser page must not reuse an old tab's grant or study history.
     function clear() {
       attempt.current?.abort()
@@ -32,7 +55,10 @@ export function useChatGPTPlan(userId?: string) {
       setRevision(value => value + 1)
     }
     window.addEventListener('pagehide', clear)
-    return () => { active = false; attempt.current?.abort(); window.removeEventListener('pagehide', clear) }
+    return () => {
+      attempt.current?.abort()
+      window.removeEventListener('pagehide', clear)
+    }
   }, [userId])
 
   useEffect(() => {
@@ -138,6 +164,11 @@ export function useChatGPTPlan(userId?: string) {
     }
   }
 
-  return { available: !!mode, localPairing: mode === 'local', pairing, selected, expired: selected && !grant, connecting, error, revision, connect, cancel, disconnect, verifyUser, run }
+  return {
+    sharedGemini: config?.sharedGemini === true, checkingProviders: !!userId && providers === null,
+    providerCheckFailed: providers === 'failed', retryProviders,
+    available: !!mode, localPairing: mode === 'local', pairing, selected, expired: selected && !grant,
+    connecting, error, revision, connect, cancel, disconnect, verifyUser, run,
+  }
 }
 export type ChatGPTPlan = ReturnType<typeof useChatGPTPlan>

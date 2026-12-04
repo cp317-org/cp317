@@ -52,8 +52,11 @@ function StudyTools({ client, note, ready, mode, onSaveQuiz, plan }: Props & { p
   const [quizError, setQuizError] = useState('')
   const active = useRef(true)
   const scope = useRef<AbortController | null>(null)
-  const handoff = mode === 'api' && !plan.selected && !isLocalStudyspace()
-  const canStudy = ready && !plan.connecting && !plan.pairing && !plan.expired
+  const providersReady = !plan.checkingProviders && !plan.providerCheckFailed
+  const sharedGemini = mode === 'api' && plan.sharedGemini
+  const personalStudy = !sharedGemini && plan.selected
+  const handoff = mode === 'api' && providersReady && !sharedGemini && !personalStudy && !isLocalStudyspace()
+  const canStudy = ready && providersReady && (sharedGemini || (!plan.connecting && !plan.pairing && !plan.expired))
   useEffect(() => {
     active.current = true
     scope.current = new AbortController()
@@ -76,7 +79,7 @@ function StudyTools({ client, note, ready, mode, onSaveQuiz, plan }: Props & { p
     setPendingPrompt(text.trim())
     setChatError('')
     try {
-      const reply: ChatMessage = plan.selected
+      const reply: ChatMessage = personalStudy
         ? { role: 'assistant', content: await plan.run(kind, note, text.trim(), messages, scope.current.signal) }
         : await client.chat(note, next)
       if (active.current) { setMessages([...next, reply]); setPrompt('') }
@@ -89,7 +92,7 @@ function StudyTools({ client, note, ready, mode, onSaveQuiz, plan }: Props & { p
     setQuizBusy(true)
     setQuizError('')
     try {
-      const result = plan.selected
+      const result = personalStudy
         ? planQuiz(note.id, await plan.run('quiz', note, '', [], scope.current.signal))
         : await client.generateQuiz(note)
       if (active.current) { setQuiz(result); setQuizVersion(version => version + 1); setQuizSaved(false) }
@@ -102,7 +105,7 @@ function StudyTools({ client, note, ready, mode, onSaveQuiz, plan }: Props & { p
     setQuizSaving(true)
     setQuizError('')
     try {
-      if (plan.selected && scope.current) await plan.verifyUser(scope.current.signal)
+      if (personalStudy && scope.current) await plan.verifyUser(scope.current.signal)
       await onSaveQuiz(quiz)
       if (active.current) setQuizSaved(true)
     }
@@ -110,14 +113,15 @@ function StudyTools({ client, note, ready, mode, onSaveQuiz, plan }: Props & { p
     finally { if (active.current) setQuizSaving(false) }
   }
 
-  const usage = plan.selected && <p className="panel-hint">Using ChatGPT plan · <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage</a></p>
+  const usage = personalStudy && <p className="panel-hint">Using ChatGPT plan · <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage</a></p>
   return <>
     <header className="study-heading"><h2>Study tools</h2>
       {mode === 'demo' && tab !== 'video' && <p>Ask about your note or test what you know.</p>}
-      {mode === 'api' && !plan.selected && tab === 'quiz' && <p>Quizzes send your saved note to Amazon Bedrock.</p>}
-      {mode === 'api' && !plan.selected && !handoff && tab === 'chat' && <p>Chat sends your saved note to Amazon Bedrock.</p>}
+      {sharedGemini && tab !== 'video' && <p>Studyspace sends your saved note to Google Gemini {tab === 'chat' ? 'with your questions' : 'to generate a quiz'}.</p>}
+      {mode === 'api' && providersReady && !sharedGemini && !personalStudy && tab === 'quiz' && <p>Quizzes send your saved note to Amazon Bedrock.</p>}
+      {mode === 'api' && providersReady && !sharedGemini && !personalStudy && !handoff && tab === 'chat' && <p>Chat sends your saved note to Amazon Bedrock.</p>}
     </header>
-    <ChatGPTPlanControl plan={plan} />
+    {(!sharedGemini || tab === 'video') && <ChatGPTPlanControl plan={plan} />}
     <div className="study-tabs" aria-label="Study tool">
       <button aria-pressed={tab === 'chat'} onClick={() => setTab('chat')}>Ask AI</button>
       <button aria-pressed={tab === 'quiz'} onClick={() => setTab('quiz')}>Practice quiz</button>
@@ -131,11 +135,16 @@ function StudyTools({ client, note, ready, mode, onSaveQuiz, plan }: Props & { p
         <VideoPanel note={note} plan={plan} />
       </Suspense>}
       {handoff && <div hidden={tab !== 'chat'}><ChatGPTHandoff note={note} ready={canStudy} /></div>}
-      {tab === 'chat' && !handoff && <>
+      {plan.checkingProviders && tab !== 'video' && <p role="status">Loading study tools…</p>}
+      {plan.providerCheckFailed && tab !== 'video' && <div className="plan-connection">
+        <p role="status">Studyspace couldn’t check which AI service is available. Your note hasn’t been sent.</p>
+        <Button type="button" onClick={plan.retryProviders}>Retry study tools</Button>
+      </div>}
+      {tab === 'chat' && providersReady && !handoff && <>
         {messages.length > 0 && <Button className="button quiet" disabled={Boolean(pendingPrompt)} onClick={() => { setMessages([]); setChatError(''); setPrompt('') }}>New conversation</Button>}
         <div className="chat-log" aria-live="polite" aria-busy={Boolean(pendingPrompt)}>
           {messages.length === 0 && !pendingPrompt && <div className="empty-state chat-empty"><h3>A second look.</h3><p>Find the gaps, unpack an idea, or work through an example.</p></div>}
-          {messages.map((message, index) => <div className={`chat-message ${message.role}`} key={index}><span className="message-label">{message.role === 'user' ? 'You' : mode === 'demo' ? 'Sample reply' : plan.selected ? 'ChatGPT' : 'Study companion'}</span><div className="markdown-preview"><Markdown>{message.content}</Markdown></div></div>)}
+          {messages.map((message, index) => <div className={`chat-message ${message.role}`} key={index}><span className="message-label">{message.role === 'user' ? 'You' : mode === 'demo' ? 'Sample reply' : sharedGemini ? 'Gemini' : personalStudy ? 'ChatGPT' : 'Study companion'}</span><div className="markdown-preview"><Markdown>{message.content}</Markdown></div></div>)}
           {pendingPrompt && <div className="chat-message user"><span className="message-label">You</span><p>{pendingPrompt}</p></div>}
         </div>
         <p aria-live="polite" aria-atomic="true" role={pendingPrompt ? 'status' : undefined} className={pendingPrompt ? 'loading-state' : 'sr-only'}>{pendingPrompt && <>Preparing a response…<span aria-hidden="true"> {elapsedLabel(elapsedMs)}</span></>}</p>

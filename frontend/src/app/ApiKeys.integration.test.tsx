@@ -35,6 +35,7 @@ it('prepares a saved-note summary for ChatGPT without calling the hosted model o
     if (url.endsWith('/auth/me/')) return json({ user: { id: '1', username: 'student' } })
     if (url.endsWith('/health/')) return json({ status: 'ok', database: 'ok' })
     if (url.endsWith('/notes/')) return json([note])
+    if (url.endsWith('/chatgpt/config/')) return json({ enabled: false })
     return json([])
   })
   vi.stubGlobal('fetch', fetch)
