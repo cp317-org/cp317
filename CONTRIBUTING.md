@@ -30,7 +30,7 @@ Use `feature/<story-id>-<description>`, `fix/<issue-id>-<description>`, or `chor
 
 Open feature pull requests against `develop`. Obtain at least one teammate's review and passing CI checks before merging. Resolve review comments and test the final changes. Keep pull requests small enough to review and integrate regularly. Do not push directly to `main` or `develop`, force-push a shared branch, or commit secrets.
 
-The repository maintainer should enforce this policy with branch rules where the GitHub plan supports them. Until enforcement is configured, it remains a team agreement. GitHub protection features depend on repository visibility and account plan.
+Both `main` and `develop` are protected: the `frontend`, `backend`, and `compose` checks must pass, the branch must be up to date, at least one teammate must approve the final changes, and review conversations must be resolved. These requirements also apply to administrators. Do not bypass or weaken them to merge a change.
 
 Promote `develop` to `main` with a reviewed pull request containing the included stories, validation results, and release risks. Use a regular merge for this promotion to preserve the shared branch history. If a fix is made from `main`, bring it back into `develop` promptly. A merge to `main` does not currently deploy a server.
 
